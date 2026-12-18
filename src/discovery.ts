@@ -18,6 +18,11 @@ export function classifyHarnessFile(path:string):HarnessKind|null{
   if(/(?:^|\/)\.gemini\/settings\.json$/.test(path))return 'gemini-config'
   if (/(?:^|\/)\.claude\/settings(?:\.local)?\.json$/.test(path))return 'claude-settings'
   if (/(?:^|\/)(?:\.mcp\.json|\.(?:cursor|vscode|codex)\/mcp\.json)$/.test(path)||path==='mcp.json')return 'mcp-config'
+  if (path==='.clinerules'||/^(?:\.clinerules|\.cline\/rules)\/[^/]+\.md$/.test(path)||
+      /(?:^|\/)\.(?:windsurf|devin)\/(?:global_rules\.md|rules\/[^/]+\.md)$/.test(path))return 'agent-instructions'
+  if (/^\.github\/agents\/[^/]+\.md$/.test(path)||
+      /(?:^|\/)\.opencode\/(?:agents|commands)\/.+\.md$/.test(path)||
+      /(?:^|\/)\.(?:opencode|github)\/skills\/[^/]+\/SKILL\.md$/.test(path))return 'agent-skill'
   if (/(^|\/)(?:AGENTS(?:\.override)?|CLAUDE(?:\.local)?|GEMINI)\.md$/.test(path)||
       (['.cursorrules','.windsurfrules','.github/copilot-instructions.md'].includes(path)||/^\.github\/instructions\/.*\.instructions\.md$/.test(path)))return 'agent-instructions'
   if (/(?:^|\/)\.(?:agents|claude)\/skills\/(?:.*\/)?SKILL\.md$|(?:^|\/)\.claude\/(?:rules|commands|agents)\/.*\.md$|(?:^|\/)\.cursor\/rules\/.*\.mdc$/.test(path))return 'agent-skill'
@@ -55,7 +60,7 @@ export function matchGlob(pattern:string,relativePath:string):boolean{
 export const compare=(a:string,b:string)=>a<b?-1:a>b?1:0
 const skip = new Set(['.git','node_modules','dist','build','target','.venv','vendor'])
 const prohibited=(p:string)=>/(?:^|[\\/])\.git(?:[\\/]|$)|(?:^|[\\/])\.claude[\\/]worktrees(?:[\\/]|$)/.test(p)
-const layers=/(?:^|\/)\.(?:agents|claude|codex|cursor|gemini|github|vscode)(?:\/|$)/
+const layers=/(?:^|\/)\.(?:agents|claude|cline|clinerules|codex|cursor|devin|gemini|github|opencode|vscode|windsurf)(?:\/|$)/
 function hashFile(path:string,root:string){
   const before=lstatSync(path)
   if(!before.isFile()||!inside(root,realpathSync(path)))throw new Error('Unsafe input')

@@ -1,12 +1,20 @@
 # Changelog
 
+## 0.2.0
+
+- 기준 디렉터리와 현재 디렉터리의 권한, 훅, MCP 서버 및 신규 경보를 비교한다.
+- Copilot과 OpenCode 에이전트 지침 및 Cline, Windsurf 규칙을 검사한다.
+- 짧은 평가 문서 제목의 오탐을 줄이고, 실제 검사 범위와 한계를 공개한다.
+- PR 작업 요약과 고정 공개 지침 표본을 추가한다.
+
 ## 0.1.1
 
 - Distinguish ordinary evaluation language and unrelated tool subcommands in
   instructions from an evaluation command in an execution position. Preserve
   existing remote command-chain and hook detection.
-- Recognize a single explicitly directed inline command at the start of an
-  instruction line, and keep physical source line numbers after continuations.
+- Recognize explicitly directed inline commands and list entries. Preserve shell
+  operand boundaries and physical source lines, and scope protective wording to
+  its own clause.
 - Clarify incomplete scan exit codes and link the public corpus evaluation.
 
 ## 0.1.0

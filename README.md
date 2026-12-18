@@ -1,10 +1,51 @@
-# Harnessvet
+# HarnessVet
 
-An offline, deterministic security linter for repository-scoped AI agent instructions, policies, hooks and MCP inventories. It reads harness files as data: it never starts servers or runs target hooks.
+[![CI](https://github.com/xnwlk12-collab/harnessvet/actions/workflows/ci.yml/badge.svg)](https://github.com/xnwlk12-collab/harnessvet/actions/workflows/ci.yml)
+[![GitHub Release](https://img.shields.io/github/v/release/xnwlk12-collab/harnessvet)](https://github.com/xnwlk12-collab/harnessvet/releases)
+[![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-## Quick start
+**PR에서 AI 코딩 에이전트의 권한이 어떻게 바뀌었는지 확인하세요.** HarnessVet은 설정과 지침을 로컬에서 읽어 24개 규칙으로 검사합니다. 대상 훅과 MCP 서버를 실행하지 않으며 API 키가 필요 없습니다.
 
-From this local project on Node.js 20 or newer:
+![Codex 승인 정책을 변경했을 때 HV007 경보를 보여주는 CLI 시연](https://raw.githubusercontent.com/xnwlk12-collab/harnessvet/main/examples/review.gif)
+
+## 1분 안에 실행하기
+
+Node.js 20 이상에서 검토한 릴리스의 저장소 루트로 이동하세요. 포함된 CLI는 별도 설치 없이 동작합니다.
+
+```sh
+node dist/cli.mjs scan /path/to/project
+node dist/cli.mjs compare /path/to/proposed --base /path/to/base --format markdown
+```
+
+다른 저장소에는 [읽기 전용 PR 검사 예제](https://github.com/xnwlk12-collab/harnessvet/blob/main/examples/review.yml)를 검토한 뒤 `.github/workflows/harnessvet.yml`로 복사하세요. 검사기 해시를 확인하고 기준 커밋과 PR 병합 결과를 비교해 GitHub Actions 요약에 표시합니다. 검사 대상의 코드나 설치 스크립트를 실행할 필요가 없습니다.
+
+### 비교 결과 읽기
+
+- `compare`는 두 경로의 저장소별 정책을 무시하고 동일한 기본 규칙을 사용합니다. 기본값은 신규 high 이상에서 실패입니다. `--fail-on none`이어도 어느 한쪽이 불완전하면 실패합니다.
+- JSON은 새 경보의 경로와 행을 제공합니다. 일반 출력과 Markdown에는 입력 원문을 싣지 않습니다. 검사가 완료됐어도 제외 건수와 경고를 확인하세요.
+- 같은 경로·규칙·심각도·메시지를 가진 경보는 위치가 같은 것부터 대응시킵니다. 행 이동은 허용하므로 기존 경보가 사라지고 같은 종류의 새 경보로 교체되면 구분하지 못할 수 있습니다.
+- 권한·훅·MCP 항목 수정은 삭제와 추가로 표시됩니다. 가려진 값만 달라지면 비교에 나타나지 않을 수 있습니다. 항목 증감 자체는 실패 조건이 아닙니다.
+
+### 검사 범위
+
+| 도구 | 주요 입력 예시 |
+|---|---|
+| Codex | AGENTS.md, .codex/config.toml, .codex/hooks.json |
+| Claude Code | CLAUDE.md, .claude/settings.json, 스킬과 훅 |
+| Cursor, Gemini CLI | .cursor/rules/*.mdc, .cursor/mcp.json, GEMINI.md, .gemini/settings.json |
+| GitHub Copilot | .github/copilot-instructions.md, .github/agents/*.md, 스킬 |
+| OpenCode | .opencode/agents 및 commands의 Markdown, 스킬 |
+| Cline, Windsurf | .clinerules, .cline/rules/*.md, .windsurf/rules/*.md |
+
+마지막 세 행은 지침 문서에 대한 지원입니다. 각 제품의 모든 설정이나 실제 실행 권한을 해석하지 않습니다.
+
+### 검증 및 유지관리
+
+[34개 공개 프로젝트의 지침 호환성 평가](https://github.com/xnwlk12-collab/harnessvet/tree/main/benchmarks)에서 대상과 재현 방법을 확인하세요. 실제 적용 사례는 이 저장소 자체의 [PR 검사](https://github.com/xnwlk12-collab/harnessvet/actions/workflows/review.yml)와 Code Scanning입니다. 평가한 외부 프로젝트의 도입을 의미하지 않습니다.
+
+다음 목표는 독립적으로 판정한 양성·음성 표본 확대와 실제 사용자 제보에 기반한 규칙 개선입니다. [기여 안내](CONTRIBUTING.md)와 [공개 계획](ROADMAP.md)을 참고하세요.
+
+## 소스에서 빌드하기
 
 ```sh
 npm ci
