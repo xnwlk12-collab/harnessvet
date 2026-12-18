@@ -14,3 +14,6 @@ test.each(['examples/review.yml','.github/workflows/review.yml'])('검사기는 
  expect(text).not.toMatch(/pull_request_target|node proposed\/|write:/)
  expect(text).toContain('compare proposed --base base --format markdown >> "$GITHUB_STEP_SUMMARY"')
 })
+test('비교 기능 도입 전에는 기준 브랜치의 고정된 표본 정책으로 전체 검사한다',()=>{
+ expect(readFileSync('.github/workflows/review.yml','utf8')).toContain('scan proposed --config "$GITHUB_WORKSPACE/base/.harnessvet.json"')
+})

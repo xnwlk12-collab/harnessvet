@@ -25,5 +25,5 @@ jobs:
             node base/dist/cli.mjs compare proposed --base base --format markdown >> "$GITHUB_STEP_SUMMARY"
           else
             echo '기준 브랜치에 비교 기능이 없어 전체 검사를 수행합니다.' >> "$GITHUB_STEP_SUMMARY"
-            node base/dist/cli.mjs scan proposed --no-config
+            node base/dist/cli.mjs scan proposed --config "$GITHUB_WORKSPACE/base/.harnessvet.json"
           fi
