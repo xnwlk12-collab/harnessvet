@@ -10,3 +10,4 @@ dist/*
 /docs/*
 !/docs/DESIGN.md
 !/docs/PLAN.md
+!/docs/OSS_CORPUS_EVAL.md

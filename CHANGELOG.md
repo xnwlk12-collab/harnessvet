@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.1
+
+- Distinguish ordinary evaluation language and unrelated tool subcommands in
+  instructions from an evaluation command in an execution position. Preserve
+  existing remote command-chain and hook detection.
+- Recognize a single explicitly directed inline command at the start of an
+  instruction line, and keep physical source line numbers after continuations.
+- Clarify incomplete scan exit codes and link the public corpus evaluation.
+
 ## 0.1.0
 
 Initial release: offline harness discovery, 24 policy checks, normalized deterministic inventory locks, four report formats, CLI, and a composite CI action.

@@ -18,7 +18,10 @@ test('project-only research and logs are ignored without named exemptions',()=>{
   execFileSync('git',['check-ignore','--no-index','docs/DESIGN.md','docs/PLAN.md'])
   throw Error('Public docs ignored')
  }catch(e){expect((e as {status?:number}).status).toBe(1)}
- expect(read('.gitignore')).not.toMatch(/20\d{6}|_[A-Z]+(?:_[A-Z]+)+/)
+ const policy=read('.gitignore')
+ expect(policy).toContain('!/docs/OSS_CORPUS_EVAL.md'+'\n')
+ const internalCheck=policy.split('\n').filter(line=>line!=='!/docs/OSS_CORPUS_EVAL.md').join('\n')
+ expect(internalCheck).not.toMatch(/20\d{6}|_[A-Z]+(?:_[A-Z]+)+/)
 })
 
 
@@ -59,9 +62,9 @@ test('rebuilds an isolated release and packs the actual public ESM, declarations
  }
 },70000)
 
-test('changelog has one public version heading and no internal phase headings',()=>{
+test('changelog preserves the public version history without internal phase headings',()=>{
  const headings=read('CHANGELOG.md').match(/^#{2,6}[ \t]+\S.*$/gm)
- expect(headings).toEqual(['## 0.1.0'])
+ expect(headings).toEqual(['## 0.1.1','## 0.1.0'])
 })
 
 test('public scan configuration only excludes rule fixtures',()=>{

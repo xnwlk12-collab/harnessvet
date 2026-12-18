@@ -17,7 +17,7 @@ The package declares a harnessvet binary. After linking or installing the local 
 
 ## Review workflow
 
-Generate a baseline with `node dist/cli.mjs lock .`, review and commit only trusted changes, then run `node dist/cli.mjs verify .` and `node dist/cli.mjs scan . --require-lock` in PR checks. A lock is an inventory, not a signature: review the baseline independently. Environment values are omitted. Broken harness syntax prevents locking but scanning continues with raw-text checks. Exit 0 means pass, 1 means findings at threshold or lock drift, and 2 means invalid input or an incomplete operation.
+Generate a baseline with `node dist/cli.mjs lock .`, review and commit only trusted changes, then run `node dist/cli.mjs verify .` and `node dist/cli.mjs scan . --require-lock` in PR checks. A lock is an inventory, not a signature: review the baseline independently. Environment values are omitted. Broken harness syntax prevents locking but scanning continues with raw-text checks. Exit 0 means the check passed. Exit 1 means threshold findings, lock drift, or an incomplete scan. For a scan, use `--allow-incomplete` only if you intentionally accept partial coverage; it does not suppress threshold findings. For these checks, exit 2 means invalid arguments or input.
 
 ## Reports and CI
 
@@ -101,3 +101,5 @@ are tracked by their source hashes.
 ### Project location and reports
 
 The official [Harnessvet repository](https://github.com/xnwlk12-collab/harnessvet) hosts the source and release history. See the [project homepage](https://github.com/xnwlk12-collab/harnessvet#readme) and use [GitHub issues](https://github.com/xnwlk12-collab/harnessvet/issues) for ordinary bugs and feature requests. Follow [SECURITY.md](SECURITY.md) for private vulnerability reporting.
+
+The [public OSS corpus evaluation](https://github.com/xnwlk12-collab/harnessvet/blob/main/docs/OSS_CORPUS_EVAL.md) records the read-only test method, observed false positives, and coverage limits. It does not claim adoption by the evaluated projects.

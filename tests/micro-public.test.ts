@@ -39,3 +39,11 @@ test('reporting policy provides official private procedure and no public vulnera
  expect(read('SECURITY.md')).toContain('https://docs.github.com/')
  expect(read('SECURITY.md')).toMatch(/do not post.*public/i)
 })
+
+test('documents actual incomplete scan status and the published corpus report',()=>{
+ const readme=read('README.md')
+ expect(readme).toMatch(/Exit 1[^.]+incomplete scan/i)
+ expect(readme).toMatch(/exit 2[^.]+invalid arguments or input/i)
+ expect(readme).toContain('--allow-incomplete')
+ expect(readme).toContain('/blob/main/docs/OSS_CORPUS_EVAL.md)')
+})

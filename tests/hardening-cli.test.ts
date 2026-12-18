@@ -24,7 +24,7 @@ test('report output resolves link parents then checks boundary',()=>{
 test('trusted workflow pins the package and error cases are distinguished',()=>{
  const r=temp()
  expect(run('init',r,'--with-ci').status).toBe(0)
- expect(readFileSync(join(r,'.github/workflows/harnessvet.yml'),'utf8')).toContain('harnessvet@0.1.0')
+ expect(readFileSync(join(r,'.github/workflows/harnessvet.yml'),'utf8')).toContain('harnessvet@0.1.1')
  put(r,'.harnessvet.json','{"unknownOption":true}')
  expect(run('scan',r).stderr).toContain('unknownOption')
  expect(run('scan',join(r,'not-here')).stderr).toMatch(/target/i)

@@ -788,7 +788,8 @@ export function isRemoteExecution(source:string,opts:{prose?:boolean;depth?:numb
    if(pipe==='fetch'||pipe==='decode')return true
    if(pipe==='literal'&&isRemoteExecution(literalBody,{depth:depth+1}))return true
    if(written.has(normalize(first))||args.some(w=>written.has(normalize(w.value))))return true
-   if(name==='eval'&&args.length)return true
+   // In instructions, a loose prose token match is not itself a shell command.
+   if(name==='eval'&&location===0&&args.length)return true
    const body=shellCommandBody(name,args,!opts.literalArgv||opts.combinedFlag===true)
    if(body&&isRemoteExecution(body,{depth:depth+1}))return true
    if(pythonInterpreter.test(name)){
