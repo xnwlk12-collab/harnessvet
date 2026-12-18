@@ -3,7 +3,7 @@ import { constants, lstatSync, realpathSync, openSync, fstatSync, readSync, clos
 import type { HarnessvetConfig,PolicyReport } from './types.js'
 
 export class ConfigError extends Error {}
-export const VERSION = '0.1.1'
+export const VERSION = '0.2.0'
 export const DEFAULT_CONFIG: Readonly<HarnessvetConfig> = Object.freeze({
   failOn: 'high', exclude: [], ignoreRules: [], ruleSeverity: {},
   allowUntrustedMcpPackages: [], maxFileSizeBytes: 2097152

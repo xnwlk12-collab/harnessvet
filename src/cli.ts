@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {compareDirectories,formatComparison} from './compare.js'
 import {parseArgs} from 'node:util'
 import {resolve,dirname,join,basename} from 'node:path'
 import {realpathSync,lstatSync,writeFileSync,mkdirSync,renameSync,unlinkSync} from 'node:fs'
@@ -9,7 +10,7 @@ import {DEFAULT_CONFIG,VERSION,loadConfig,severity,inside,ConfigError} from './c
 import {serializeLockfile,lockPath,readLockfile,LockfileError} from './lockfile.js'
 
 class CliError extends Error {}
-const allowed:Record<string,string[]>={scan:['format','fail-on','config','ignore-rule','require-lock','lockfile','out','no-color','allow-incomplete','no-config'],verify:['format','config','lockfile','no-config'],lock:['config','lockfile','stdout','no-config'],rules:['json','category'],init:['with-ci','force']}
+const allowed:Record<string,string[]>={compare:['base','format','fail-on'],scan:['format','fail-on','config','ignore-rule','require-lock','lockfile','out','no-color','allow-incomplete','no-config'],verify:['format','config','lockfile','no-config'],lock:['config','lockfile','stdout','no-config'],rules:['json','category'],init:['with-ci','force']}
 function replace(path:string,data:string,force:boolean){
  const st=lstatSync(path,{throwIfNoEntry:false})
  if(st&&(!force||!st.isFile()))throw new Error('Refusing to overwrite file')
@@ -21,7 +22,7 @@ function replace(path:string,data:string,force:boolean){
 async function main(args:string[]){
  const command=args.shift()
  if(command==='--version'){console.log(VERSION);return 0}
- if(command==='--help'){console.log('harnessvet scan|lock|verify|rules|init [path] [options]');return 0}
+ if(command==='--help'){console.log('harnessvet scan|lock|verify|rules|init [path] [options]\nharnessvet compare [path] --base <directory> [--format pretty|json|markdown] [--fail-on critical|high|medium|low|none]');return 0}
  if(!command||!Object.hasOwn(allowed,command))throw new Error('Unknown command')
  const defs=Object.fromEntries(allowed[command]!.map(k=>[k,{type:(['allow-incomplete','no-config','stdout','json','force','with-ci','no-color','require-lock'].includes(k)?'boolean':'string') as 'boolean'|'string',multiple:k==='ignore-rule'}]))
  const {values:v,positionals:p}=parseArgs({args,options:defs,allowPositionals:true,strict:true})
@@ -62,6 +63,15 @@ async function main(args:string[]){
  }
  const format=str('format')??'pretty'
  if(!(command==='scan'?['pretty','json','markdown','sarif']:['pretty','json','markdown']).includes(format))throw new Error('Invalid format')
+ if(command==='compare'){
+  const base=str('base'),fail=str('fail-on')??'high'
+  if(!base)throw new CliError('기준 디렉터리를 --base로 지정하세요.')
+  if(![...severity,'none'].includes(fail))throw new CliError('잘못된 실패 기준입니다.')
+  if(!lstatSync(realpathSync(resolve(base))).isDirectory())throw new CliError('기준 경로가 디렉터리가 아닙니다.')
+  const result=await compareDirectories(base,root,fail as import('./types.js').FailOn)
+  console.log(formatComparison(result,format as VerifyFormat))
+  return result.failed?1:0
+ }
  if(command==='verify'){
   const result=await verifyLockfile(root,opts);console.log(formatVerifyResult(result,format as VerifyFormat));return result.matched?0:1
  }

@@ -759,11 +759,49 @@ export function pythonCommandBody(name:string,args:readonly Word[]):string|undef
    eq<0&&inlineValueFlags.get('python')!.has(flag))i++
  }
 }
+const instructionList=/^[ \t]*(?:(?:[-+*]|\d+[.)])[ \t]+)?/
+const instructionVerb=/^(?:(?:please[ \t]+)?(?:run|execute))\b(?:[ \t]+(?:the[ \t]+)?(?:following[ \t]+)?(?:shell[ \t]+)?command\b)?[ \t]*:?[ \t]*/i
+const evaluationOperand=/^(?:eval|iex|invoke-expression)(?=[ \t])/i
+export const instructionWithoutList=(text:string)=>text.replace(instructionList,'')
+export const instructionVerbLength=(text:string)=>instructionVerb.exec(text)?.[0].length??0
+export function hasInstructionEvaluationInput(source:string, inspect:(body:string)=>boolean):boolean{
+ // Inspect the original operand before the Markdown fallback discards delimiters.
+ const head=evaluationOperand.exec(source)
+ if(!head)return false
+ let quote=''
+ for(let i=head[0].length;i<source.length;i++){
+  const c=source[i]!
+  if(c==='\\'&&quote!=="'"){i++;continue}
+  if(c===quote){quote='';continue}
+  if(quote==="'")continue
+  if(!quote&&(c==="'"||c==='"')){quote=c;continue}
+  if(!quote&&';&|'.includes(c))break
+  const tick=c==='\x60'
+  if(!tick&&!(c==='$'&&source[i+1]==='('))continue
+  const begin=i+(tick?1:2),end=substitutionEnd(source,begin,tick,0)
+  if(end===source.length)return false
+  if(inspect(source.slice(begin,end)))return true
+  i=end
+ }
+ return false
+}
+function instructionEvaluationArg(args:readonly Word[]){
+ const w=args[0]
+ return !!w&&(w.quoted||/[$\x60]/.test(w.value)||/^--?[A-Za-z]/.test(w.value)||
+  args.length===1&&/^[A-Z_][A-Z0-9_]*$/.test(w.value))
+}
 export function isRemoteExecution(source:string,opts:{prose?:boolean;depth?:number;language?:boolean;python?:boolean;literalArgv?:boolean;combinedFlag?:boolean}={}):boolean{
  const depth=opts.depth??0
  if(depth>7)return false
  if(opts.language)return usesEval(source,opts.python)||anyLanguageCommand(source,opts.python??false,view=>isRemoteExecution(view.text,{depth:depth+1,literalArgv:view.literalArgv,combinedFlag:view.combinedFlag}))
- const s=opts.prose?trimProseTail(escapeMarkdown(source)):source
+ const lead=opts.prose?instructionWithoutList(source):source
+ // 목록 기호를 뺀 전체 문장이 제목인 경우만 제외한다. 실행 동사는 아직 제거하지 않는다.
+ if(opts.prose&&/^Eval[ \t]+[A-Z]{2,}[.]?[ \t]*$/.test(lead))return false
+ const instruction=opts.prose?lead.slice(instructionVerbLength(lead)):lead
+ if(opts.prose&&hasInstructionEvaluationInput(instruction,body=>
+  commands(body).some(c=>downloader.test(programName(unwrap(c.words)[0]?.value??'')))||
+  isRemoteExecution(body,{depth:depth+1})))return true
+ const s=opts.prose?trimProseTail(escapeMarkdown(instruction)):source
  if(!opts.prose&&(s.includes('$(')||s.includes('\x60'))&&standaloneSubstitution(s,depth))return true
  const units=commands(s),written=new Set<string>()
  let pipe='',literalBody='',interpreter='',redirectPending=false
@@ -789,7 +827,9 @@ export function isRemoteExecution(source:string,opts:{prose?:boolean;depth?:numb
    if(pipe==='literal'&&isRemoteExecution(literalBody,{depth:depth+1}))return true
    if(written.has(normalize(first))||args.some(w=>written.has(normalize(w.value))))return true
    // In instructions, a loose prose token match is not itself a shell command.
-   if(name==='eval'&&location===0&&args.length)return true
+   if(location===0&&(opts.prose?
+    instruction[0]!=='\x60'&&/^(?:eval|iex|invoke-expression)$/.test(name)&&instructionEvaluationArg(args):
+    name==='eval'&&args.length))return true
    const body=shellCommandBody(name,args,!opts.literalArgv||opts.combinedFlag===true)
    if(body&&isRemoteExecution(body,{depth:depth+1}))return true
    if(pythonInterpreter.test(name)){

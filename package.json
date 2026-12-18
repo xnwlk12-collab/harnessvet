@@ -1,6 +1,6 @@
 {
   "name": "harnessvet",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Local policy and inventory checks for AI coding harnesses",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/xnwlk12-collab/harnessvet.git" },

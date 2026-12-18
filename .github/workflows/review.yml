@@ -1,0 +1,29 @@
+name: HarnessVet PR
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: proposed
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: 기준 브랜치의 검사기로 변경 사항 검토
+        run: |
+          if node base/dist/cli.mjs --help | grep -q 'compare'; then
+            node base/dist/cli.mjs compare proposed --base base --format markdown >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo '기준 브랜치에 비교 기능이 없어 전체 검사를 수행합니다.' >> "$GITHUB_STEP_SUMMARY"
+            node base/dist/cli.mjs scan proposed --config "$GITHUB_WORKSPACE/base/.harnessvet.json"
+          fi
