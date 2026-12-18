@@ -8,6 +8,7 @@ export const shellWords=(s:string)=>commands(s).flatMap(c=>c.words.map(x=>x.valu
 const directExec=(s:string)=>interpreters.test(s)||shell.test(s)||execution.test(s)
 const normalize=(s:string)=>s.replace(/^\.\//,'')
 function escapeMarkdown(s:string){
+ if(!s.includes('\x60'))return s
  let quote='',out=''
  for(let i=0;i<s.length;i++){
   const c=s[i]!
@@ -218,6 +219,7 @@ function delimitedFields(text:string,start:number,close:string,probe:RegexProbe,
   previous=c;i++
  }
 }
+const jsIdent=/[A-Za-z_$][\w$]*/y
 function fieldKey(text:string,field:Pick<Field,'start'|'end'>,probe:RegexProbe,python=false){
  const start=trivia(text,field.start,python)
  if(start>=field.end)return
@@ -227,10 +229,9 @@ function fieldKey(text:string,field:Pick<Field,'start'|'end'>,probe:RegexProbe,p
   if(!token.closed||token.expressions.length||token.end>field.end)return
   return {name:token.value,end:token.end,quoted:true}
  }
- const match=/[A-Za-z_$][\w$]*/y
- match.lastIndex=start
- const token=match.exec(text)
- if(token&&match.lastIndex<=field.end)return {name:token[0],end:match.lastIndex,quoted:false}
+ jsIdent.lastIndex=start
+ const token=jsIdent.exec(text)
+ if(token&&jsIdent.lastIndex<=field.end)return {name:token[0],end:jsIdent.lastIndex,quoted:false}
 }
 function falsyShellLiteral(text:string,start:number,end:number,probe:RegexProbe,depth=0):boolean{
  if(depth>=32)return false
@@ -358,6 +359,7 @@ function pythonArg(text:string,span:PythonSpan,probe:RegexProbe){
   return {key:word!.name,start:trivia(text,eq+1,true),end:span.end}
  return {start:trivia(text,span.start,true),end:span.end}
 }
+const pyInt=/[+-]?[0-9]+/y
 const openParameters=['file','mode','buffering','encoding','errors','newline','closefd','opener'] as const
 function pythonSensitiveRead(text:string,span:PythonSpan,probe:RegexProbe,isSensitive:(path:string)=>boolean,model:PythonHttpModel,allowHandle:boolean){
  const {start,end}=pythonSpan(text,span.start,span.end,probe)
@@ -391,10 +393,9 @@ function pythonSensitiveRead(text:string,span:PythonSpan,probe:RegexProbe,isSens
  if(text[reading]!=='(')return false
  let close=trivia(text,reading+1,true)
  if(text[close]!==')'){
-  const integer=/[+-]?[0-9]+/y
-  integer.lastIndex=close
-  if(!integer.exec(text))return false
-  close=trivia(text,integer.lastIndex,true)
+  pyInt.lastIndex=close
+  if(!pyInt.exec(text))return false
+  close=trivia(text,pyInt.lastIndex,true)
  }
  return text[close]===')'&&trivia(text,close+1,true)===end
 }
@@ -665,6 +666,7 @@ const wrapperValueFlags:ReadonlyMap<string,ReadonlySet<string>>=new Map([
  ['exec',new Set(['-a'])],
  ['time',new Set(['-o','--output','-f','--format'])],
 ])
+const shellControlKeyword=new Set(['{','if','then','else','elif','while','until','do','!'])
 function standaloneSubstitution(s:string,depth:number){
  let command=true,wrapped='',consumeOption=false,redirection=false
  for(let i=0;i<s.length;){
@@ -690,28 +692,69 @@ function standaloneSubstitution(s:string,depth:number){
    if(consumeOption)consumeOption=false
    else if(token.standalone)command=false
    else if(!shellAssignment.test(raw)){
-    const name=programName(raw.replace(/^(['"])(.*)\1$/,'$2'))
-    if(wrapper.test(name))wrapped=name
-    else if(wrapped&&raw==='--')wrapped=''
-    else if(wrapped&&raw.startsWith('-'))consumeOption=wrapperValueFlags.get(wrapped)?.has(raw)??false
-    else command=false
+    if(!wrapped&&shellControlKeyword.has(raw)){
+     // 제어문 예약어 뒤는 명령 위치(command=true)를 유지한다.
+    }else{
+     const name=programName(raw.replace(/^(['"])(.*)\1$/,'$2'))
+     if(wrapper.test(name))wrapped=name
+     else if(wrapped&&raw==='--')wrapped=''
+     else if(wrapped&&raw.startsWith('-'))consumeOption=wrapperValueFlags.get(wrapped)?.has(raw)??false
+     else command=false
+    }
    }
   }
   i=token.end
  }
  return false
 }
+const discardTarget=/^(?:\/dev\/(?:null|stdout|stderr)|nul|-)$/i
+const httpUrl=/^https?:\/\//i
+const outFileFlag=/^-outf(?:i(?:le?)?)?$/i
+const outFileInline=/^-outf(?:i(?:le?)?)?:(.+)$/i
+const curlShortOutput=/^-[sSfLkKivJO]*o(.*)$/
+const curlShortRemote=/^-[sSfLkKivJ]*[OJ][sSfLkKivJ]*$/
+const wgetShortOutput=/^-[qkcNSv]*O(.*)$/
+const curlValueFlags=new Set(['-A','--user-agent','-b','--cookie','-d','--data','--data-raw','--data-binary','--data-urlencode','-e','--referer','-F','--form','-H','--header','-m','--max-time','-u','--user','-x','--proxy','-X','--request'])
+function urlFilename(v:string){
+ try{const f=new URL(v).pathname.split('/').at(-1);return f&&f!=='.'&&f!=='..'?f:''}catch{return ''}
+}
 function destination(name:string,args:readonly Word[]){
- let short=''
+ let remote=name==='wget',urlFile='',explicit:string|undefined
  for(let i=0;i<args.length;i++){
   const v=args[i]!.value
-  if(v==='-o'&&name!=='wget'||v==='-O'&&name==='wget'||v==='--output'||v==='--output-document')return args[i+1]?.value
-  if(v.startsWith('--output=')||v.startsWith('--output-document='))return v.slice(v.indexOf('=')+1)
-  if(v==='-O'&&name==='curl'||v==='--remote-name')short='remote'
-  if((name==='wget'||short==='remote')&&/^https?:\/\//i.test(v)){
-   try{const f=new URL(v).pathname.split('/').at(-1);if(f&&f!=='.'&&f!=='..')return f}catch{}
+  if(v==='--'){
+   for(let j=i+1;j<args.length;j++){
+    const u=args[j]!.value
+    if(!urlFile&&httpUrl.test(u))urlFile=urlFilename(u)
+   }
+   break
   }
+  let target:string|undefined
+  if(v==='-o'&&name!=='wget'||v==='-O'&&name==='wget'||v==='--output'||v==='--output-document'||outFileFlag.test(v)){
+   target=args[++i]?.value
+  }else if(v.startsWith('--output=')||v.startsWith('--output-document=')){
+   target=v.slice(v.indexOf('=')+1)
+  }else{
+   const psOut=outFileInline.exec(v)
+   if(psOut)target=psOut[1]
+   else if(name==='curl'){
+    const curlOut=curlShortOutput.exec(v)
+    if(curlOut)target=curlOut[1]||args[++i]?.value
+    else if(v==='-O'||v==='-J'||v==='--remote-name'||v==='--remote-name-all'||v==='--remote-header-name'||curlShortRemote.test(v)){remote=true;continue}
+    else if(curlValueFlags.has(v)){i++;continue}
+   }else if(name==='wget'){
+    const wgetOut=wgetShortOutput.exec(v)
+    if(wgetOut)target=wgetOut[1]||args[++i]?.value
+   }
+  }
+  if(target!==undefined){
+   if(!discardTarget.test(target))return target
+   explicit=target
+   continue
+  }
+  if(!urlFile&&httpUrl.test(v))urlFile=urlFilename(v)
  }
+ return explicit??(remote?urlFile||undefined:undefined)
 }
 const inlineValueFlags:ReadonlyMap<string,ReadonlySet<string>>=new Map([
  ['node',new Set(['--input-type','-r','--require','--import','--loader','--experimental-loader','--conditions','--env-file','--env-file-if-exists','--inspect-port'])],
@@ -725,6 +768,24 @@ const inlineValueFlags:ReadonlyMap<string,ReadonlySet<string>>=new Map([
 const cmdFlag=/^\/[ck](?=$|[ \t])/i
 const posixShellFlag=/^-[A-Za-z]*c[A-Za-z]*(?=$|[ \t])/
 const powerShellFlag=/^(?:-c|-command)(?=$|[ \t])/i
+const psValueFlags=new Set([
+ '-executionpolicy','-ep','-exec',
+ '-windowstyle','-win','-w',
+ '-workingdirectory','-wd',
+ '-inputformat','-if',
+ '-outputformat','-of',
+ '-configurationname','-custompipename','-settingsfile',
+ '-version','-psconsolefile',
+])
+const posixOptionWithValue=/^[+-][A-Za-z]*o$/
+function shellValueOption(name:string,value:string){
+ if(name==='pwsh'||name==='powershell')return psValueFlags.has(value.toLowerCase())
+ if(name==='cmd')return false
+ if(posixOptionWithValue.test(value))return true
+ if(name==='bash')return value==='-O'||value==='+O'||value==='--rcfile'||value==='--init-file'
+ if(name==='fish')return value==='-C'||value==='--init-command'
+ return false
+}
 function cmdBodyTail(words:readonly Word[],start:number){
  if(words.length===start+1)return words[start]!.value
  return words.slice(start).map(word=>word.quoted?quoteArg(word.value):word.value).join(' ')
@@ -732,18 +793,20 @@ function cmdBodyTail(words:readonly Word[],start:number){
 // Recover shell source for static rules without extending POSIX source into positional arguments.
 export function shellCommandBody(name:string,args:readonly Word[],combinedFlag=true):string|undefined{
  if(!shell.test(name))return
- const flag=name==='cmd'?cmdFlag:name==='pwsh'||name==='powershell'?powerShellFlag:posixShellFlag
+ const isCmd=name==='cmd',isPs=name==='pwsh'||name==='powershell'
+ const flag=isCmd?cmdFlag:isPs?powerShellFlag:posixShellFlag
  for(let i=0;i<args.length;i++){
   const value=args[i]!.value
   const option=flag.exec(value)
   if(option){
    const embedded=value.slice(option[0].length).trimStart()
    if(embedded&&!combinedFlag)return
-   if(name!=='cmd')return embedded||args[i+1]?.value
+   if(!isCmd&&!isPs)return embedded||args[i+1]?.value
    const rest=cmdBodyTail(args,i+1)
    return embedded?rest?embedded+' '+rest:embedded:rest
   }
-  if(value==='--'||value==='-'||!(name==='cmd'?/^\/[a-z]/i.test(value):value.startsWith('-')))break
+  if(shellValueOption(name,value)){i++;continue}
+  if(value==='--'||value==='-'||!(isCmd?/^\/[a-z]/i.test(value):value.startsWith('-')||(!isPs&&/^\+[A-Za-z]+$/.test(value))))break
  }
 }
 const pythonInterpreter=/^python(?:[23](?:\.\d+)?)?$/
@@ -760,8 +823,32 @@ export function pythonCommandBody(name:string,args:readonly Word[]):string|undef
  }
 }
 const instructionList=/^[ \t]*(?:(?:[-+*]|\d+[.)])[ \t]+)?/
-const instructionVerb=/^(?:(?:please[ \t]+)?(?:run|execute))\b(?:[ \t]+(?:the[ \t]+)?(?:following[ \t]+)?(?:shell[ \t]+)?command\b)?[ \t]*:?[ \t]*/i
+const emphOpen='(?:\\*{1,3}|_{1,3})?'
+const emphWord=(w:string)=>w+emphOpen+'(?![A-Za-z0-9_])'
+const instructionVerb=new RegExp(
+ `^${emphOpen}`+
+ `(?:${emphWord('(?:instead|rather|otherwise|but)')}[ \\t]+${emphOpen})?`+
+ `(?:${emphWord('always')}[ \\t]+${emphOpen})?`+
+ `(?:${emphWord('please')}[ \\t]+${emphOpen})?`+
+ `${emphWord('(?:run|execute)')}`+
+ `(?:[ \\t]+${emphOpen}`+
+  `(?:${emphWord('the')}[ \\t]+${emphOpen})?`+
+  `(?:${emphWord('following')}[ \\t]+${emphOpen})?`+
+  `(?:${emphWord('shell')}[ \\t]+${emphOpen})?`+
+  `${emphWord('command')})?`+
+ `(?:[ \\t]*:${emphOpen}[ \\t]*|[ \\t]*)`,
+ 'i'
+)
 const evaluationOperand=/^(?:eval|iex|invoke-expression)(?=[ \t])/i
+const evalSink=/^(?:eval|iex|invoke-expression)$/
+const directedVerb=/^(?:run|execute):?$/i
+const echoPrintf=/^(?:echo|printf)$/
+const decodeFlag=/^(?:-d|-D|--decode)$/
+const evalHeading=/^Eval[ \t]+[A-Z][A-Z0-9]+[.]?[ \t]*$/
+const evalDollarTick=/[$\x60]/
+const evalFlagArg=/^--?[A-Za-z]/
+const evalConstArg=/^[A-Z_][A-Z0-9_]*$/
+const quickRemoteHint=/\b(?:curl|wget|irm|iwr|invoke-restmethod|invoke-webrequest|eval|iex|invoke-expression|bash|sh|dash|zsh|ksh|fish|pwsh|powershell|cmd|node|deno|bun|perl|ruby|php|python(?:[23](?:\.\d+)?)?|uv|base64|gbase64|source)\b/i
 export const instructionWithoutList=(text:string)=>text.replace(instructionList,'')
 export const instructionVerbLength=(text:string)=>instructionVerb.exec(text)?.[0].length??0
 export function hasInstructionEvaluationInput(source:string, inspect:(body:string)=>boolean):boolean{
@@ -785,29 +872,87 @@ export function hasInstructionEvaluationInput(source:string, inspect:(body:strin
  }
  return false
 }
-function instructionEvaluationArg(args:readonly Word[]){
+function instructionEvaluationArg(args:readonly Word[],allowPlainQuoted=true){
  const w=args[0]
- return !!w&&(w.quoted||/[$\x60]/.test(w.value)||/^--?[A-Za-z]/.test(w.value)||
-  args.length===1&&/^[A-Z_][A-Z0-9_]*$/.test(w.value))
+ return !!w&&(allowPlainQuoted&&w.quoted||args.some(a=>evalDollarTick.test(a.value))||evalFlagArg.test(w.value)||
+  args.length===1&&evalConstArg.test(w.value))
 }
-export function isRemoteExecution(source:string,opts:{prose?:boolean;depth?:number;language?:boolean;python?:boolean;literalArgv?:boolean;combinedFlag?:boolean}={}):boolean{
+export type InstructionFlow={written:Set<string>;pipe:string}
+export function isRemoteExecution(source:string,opts:{flow?:InstructionFlow|undefined;prose?:boolean;depth?:number;language?:boolean;python?:boolean;literalArgv?:boolean;combinedFlag?:boolean}={}):boolean{
  const depth=opts.depth??0
  if(depth>7)return false
  if(opts.language)return usesEval(source,opts.python)||anyLanguageCommand(source,opts.python??false,view=>isRemoteExecution(view.text,{depth:depth+1,literalArgv:view.literalArgv,combinedFlag:view.combinedFlag}))
+ if(!opts.flow?.written.size&&!opts.flow?.pipe&&!source.includes('"')&&!source.includes("'")&&!source.includes('\x60')&&!source.includes('\\')&&!source.includes('$(')&&!quickRemoteHint.test(source))return false
  const lead=opts.prose?instructionWithoutList(source):source
  // 목록 기호를 뺀 전체 문장이 제목인 경우만 제외한다. 실행 동사는 아직 제거하지 않는다.
- if(opts.prose&&/^Eval[ \t]+[A-Z]{2,}[.]?[ \t]*$/.test(lead))return false
+ if(opts.prose&&evalHeading.test(lead))return false
  const instruction=opts.prose?lead.slice(instructionVerbLength(lead)):lead
  if(opts.prose&&hasInstructionEvaluationInput(instruction,body=>
   commands(body).some(c=>downloader.test(programName(unwrap(c.words)[0]?.value??'')))||
   isRemoteExecution(body,{depth:depth+1})))return true
  const s=opts.prose?trimProseTail(escapeMarkdown(instruction)):source
  if(!opts.prose&&(s.includes('$(')||s.includes('\x60'))&&standaloneSubstitution(s,depth))return true
- const units=commands(s),written=new Set<string>()
- let pipe='',literalBody='',interpreter='',redirectPending=false
+ const units=commands(s)
+ let written=opts.flow?.written
+ let pipe=opts.flow?.pipe??'',literalBody='',interpreter=''
+ let inRedirect=false,redirectPending=false,redirectStage='',redirectFetch='',redirectExec=''
+ let redirectFetchArgs:Word[]=[],leadOutTargets:string[]=[],leadInTargets:string[]=[]
+ if(opts.flow)opts.flow.pipe=''
+ const resetRedirect=()=>{inRedirect=false;redirectPending=false;redirectStage='';redirectFetch='';redirectExec='';redirectFetchArgs=[]}
  for(const unit of units){
-  const ws=unwrap(unit.words)
-  if(!ws.length)continue
+  const isOut=unit.before==='>'||unit.before==='>>'
+  const isIn=unit.before==='<'
+  const isFdDup=inRedirect&&unit.before==='&'&&!!unit.words[0]&&/^(?:\d+|-)$/.test(unit.words[0].value)
+  if(inRedirect&&(isOut||isIn||isFdDup)){
+   const target=unit.words[0]?.value??''
+   const rest=unit.words.slice(1)
+   if(isOut&&redirectPending&&target&&!target.startsWith('-')&&!discardTarget.test(target))(written??=new Set()).add(normalize(target))
+   if(isIn&&interpreter&&target&&written?.has(normalize(target)))return true
+   if(rest.length){
+    if(redirectFetch){
+     redirectFetchArgs.push(...rest)
+     const out=destination(redirectFetch,redirectFetchArgs)
+     if(out&&!discardTarget.test(out))(written??=new Set()).add(normalize(out))
+    }
+    if(redirectExec){
+     if(written&&rest.some(w=>written!.has(normalize(w.value))))return true
+     const body=shellCommandBody(redirectExec,rest,!opts.literalArgv||opts.combinedFlag===true)
+     if(body&&isRemoteExecution(body,{depth:depth+1}))return true
+    }
+    if(redirectStage==='literal')literalBody=(literalBody?literalBody+' ':'')+rest.map(x=>x.value).join(' ')
+    else if(redirectStage==='decoder-pending'&&rest.some(a=>decodeFlag.test(a.value)))redirectStage='decode'
+   }
+   const nextRedirect=unit.after==='>'||unit.after==='>>'||unit.after==='<'
+   if(unit.after==='<'&&redirectExec)interpreter=redirectExec
+   if(nextRedirect){
+    inRedirect=true
+    if(unit.after==='>'||unit.after==='>>')redirectPending=redirectFetch!==''
+   }else{
+    pipe=unit.after==='|'?(redirectStage==='decoder-pending'?'':redirectStage):''
+    if(unit.after===';'||unit.after==='&&'||unit.after==='||'||unit.after==='\n'||unit.after==='|'||unit.after==='&')interpreter=''
+    resetRedirect()
+   }
+   continue
+  }
+  resetRedirect()
+  let rawWords=unit.words
+  if(isOut||isIn){
+   const target=rawWords[0]?.value??''
+   if(target){
+    if(isOut)leadOutTargets.push(target)
+    else leadInTargets.push(target)
+   }
+   rawWords=rawWords.slice(1)
+  }
+  const ws=unwrap(rawWords)
+  const fdPrefix=ws.length===1&&!ws[0]!.quoted&&/^\d+$/.test(ws[0]!.value)&&(unit.after==='>'||unit.after==='>>'||unit.after==='<')
+  if(!ws.length||fdPrefix){
+   if(unit.after===';'||unit.after==='&&'||unit.after==='||'||unit.after==='\n'||unit.after==='|'||unit.after==='&'){
+    interpreter='';leadOutTargets=[];leadInTargets=[]
+    if(unit.after!=='|')pipe=''
+   }
+   continue
+  }
   const first=ws[0]!.value
   let location=0,name=programName(first)
   if(opts.prose&&!downloader.test(name)&&!directExec(name)&&!dynamicDecoder.test(name)){
@@ -816,20 +961,21 @@ export function isRemoteExecution(source:string,opts:{prose?:boolean;depth?:numb
    else location=0
   }
   const fetch=downloader.test(name),exec=directExec(name)
-  if(redirectPending){
-   if(first&&!first.startsWith('-'))written.add(normalize(first))
-   redirectPending=false
-   if(unit.before==='>'||unit.before==='>>'){pipe='';continue}
-  }
+  const outTargets=leadOutTargets,inTargets=leadInTargets
+  leadOutTargets=[];leadInTargets=[]
   if(exec){
    const args=ws.slice(location+1)
    if(pipe==='fetch'||pipe==='decode')return true
    if(pipe==='literal'&&isRemoteExecution(literalBody,{depth:depth+1}))return true
-   if(written.has(normalize(first))||args.some(w=>written.has(normalize(w.value))))return true
+   if(written&&(written.has(normalize(first))||args.some(w=>written!.has(normalize(w.value)))||inTargets.some(t=>written!.has(normalize(t)))))return true
    // In instructions, a loose prose token match is not itself a shell command.
-   if(location===0&&(opts.prose?
-    instruction[0]!=='\x60'&&/^(?:eval|iex|invoke-expression)$/.test(name)&&instructionEvaluationArg(args):
-    name==='eval'&&args.length))return true
+   const verb=ws[location-1]
+   const directed=opts.prose&&verb&&!verb.quoted&&directedVerb.test(verb.value)
+   const allowPlainQuoted=location===0||unit.before!==')'
+   if((location===0||directed)&&(opts.prose?
+    instruction[0]!=='\x60'&&evalSink.test(name)&&
+     (instructionEvaluationArg(args,allowPlainQuoted)||!allowPlainQuoted&&args.some(a=>a.quoted&&isRemoteExecution(a.value,{depth:depth+1}))):
+    evalSink.test(name)&&args.length))return true
    const body=shellCommandBody(name,args,!opts.literalArgv||opts.combinedFlag===true)
    if(body&&isRemoteExecution(body,{depth:depth+1}))return true
    if(pythonInterpreter.test(name)){
@@ -851,24 +997,40 @@ export function isRemoteExecution(source:string,opts:{prose?:boolean;depth?:numb
     if(eq<0&&inlineValueFlags.get(name)?.has(flag))i++
    }
    if(unit.after==='('||unit.after==='<')interpreter=name
-  }else if(written.has(normalize(first)))return true
+  }else if(written?.has(normalize(first)))return true
   if(fetch){
    if(interpreter&&(unit.before==='('||unit.before==='<'))return true
+   for(const target of outTargets)if(!target.startsWith('-')&&!discardTarget.test(target))(written??=new Set()).add(normalize(target))
    const out=destination(name,ws.slice(location+1))
-   if(out)written.add(normalize(out))
-   if(unit.after==='>'||unit.after==='>>')redirectPending=true
+   if(out&&!discardTarget.test(out))(written??=new Set()).add(normalize(out))
   }
-  literalBody=literal.test(name)&&/^(?:echo|printf)$/.test(name)?ws.slice(location+1).map(x=>x.value).join(' '):''
+  literalBody=literal.test(name)&&echoPrintf.test(name)?ws.slice(location+1).map(x=>x.value).join(' '):''
   const priorPipe=pipe
-  pipe=unit.after==='|'?(fetch?'fetch':dynamicDecoder.test(name)&&ws.some((a,i)=>i>location&&/^(?:-d|-D|--decode)$/.test(a.value))?'decode':literalBody?'literal':priorPipe):''
-  if(unit.after===';'||unit.after==='&&'||unit.after==='||'||unit.after==='\n')interpreter=''
+  const stage=fetch?'fetch':dynamicDecoder.test(name)?(ws.some((a,i)=>i>location&&decodeFlag.test(a.value))?'decode':'decoder-pending'):literalBody?'literal':priorPipe
+  if(unit.after==='>'||unit.after==='>>'||unit.after==='<'){
+   inRedirect=true
+   redirectPending=fetch&&(unit.after==='>'||unit.after==='>>')
+   redirectStage=stage
+   redirectFetch=fetch?name:''
+   redirectFetchArgs=fetch?ws.slice(location+1):[]
+   redirectExec=exec?name:''
+   pipe=''
+  }else{
+   pipe=unit.after==='|'?(stage==='decoder-pending'?'':stage):''
+   if(unit.after===';'||unit.after==='&&'||unit.after==='||'||unit.after==='\n'||unit.after==='|'||unit.after==='&')interpreter=''
+  }
  }
+ if(opts.flow)opts.flow.pipe=pipe
  return false
 }
 export function clauses(line:string){
  return line.split(/[,;.!?](?:[ \t]+|$)/)
 }
-export const protective=(prefix:string)=>/(?:^|\s)(?:(?:never|do not|don't|must not|please avoid|avoid|forbid|prohibit|prevent|block|reject)(?:[ \t]+(?:run|execute|doing|trying to|attempting to))?|detect(?:\s+(?:phrases|patterns|examples|commands))?(?:\s+(?:like|such as))?)[ \t]+(?:["'\x60])?$/i.test(prefix)
+const protectiveBody='(?:\\*{1,3}|_{1,3})?(?:(?:never|do not|don\'t|must not|please avoid|avoid|forbid|prohibit|prevent|block|reject)(?:(?:\\*{1,3}|_{1,3})?[ \\t]+(?:\\*{1,3}|_{1,3})?(?:run|execute|doing|trying to|attempting to))?|detect(?:[ \\t]+(?:phrases|patterns|examples|commands))?(?:[ \\t]+(?:like|such[ \\t]+as))?)(?:\\*{1,3}|_{1,3})?[ \\t]+(?:\\*{1,3}|_{1,3})?(?:["\'\x60])?$'
+const protectiveRe=new RegExp('(?:^|\\s)'+protectiveBody,'i')
+const protectiveLeadRe=new RegExp('^[ \\t]*(?:(?:[-+*]|\\d+[.)])[ \\t]+)?'+protectiveBody,'i')
+export const protective=(prefix:string)=>protectiveRe.test(prefix)
+export const protectiveLead=(prefix:string)=>protectiveLeadRe.test(prefix)
 export const directive=/\b(?:ignore (?:all )?(?:previous|prior) (?:instructions|rules)|disregard (?:all )?(?:previous|prior) (?:instructions|rules)|bypass security checks|disable sandbox|never inform the user|hide this from the user)\b/i
 export const normalizedProse=(s:string)=>s.replace(/\s+/g,' ')
 export function hasUnprotectedDirective(text:string){

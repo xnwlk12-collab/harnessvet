@@ -1,11 +1,19 @@
 # Changelog
 
+## 0.2.1
+
+- Unify repository-root-only harness-layer rules (`.github/agents`, `.github/instructions`, `.github/skills`, `.cline/rules`, `.clinerules`) vs. nested-capable layers (`.agents`, `.claude`, `.codex`, `.cursor`, `.devin`, `.gemini`, `.opencode`, `.vscode`, `.windsurf`), add singular OpenCode paths (`.opencode/agent/`, `.opencode/command/`, `.opencode/skill/`), exclude `.hv` from discovery and symlink traversal, and allow skills named `node_modules` while still skipping nested dependency trees.
+- Link per-finding source line hashes in memory during same-process comparisons so top insertions and same-line body replacements are reported as new findings without exposing raw input or internal hashes in reports; reloaded JSON results fall back to position and count matching.
+- Add repeatable `--exclude <glob>` filtering to `compare` (applied identically to both directories while ignoring target repository policies), export `compareResults`, `compareDirectories`, and `formatComparison` from the ESM entry point, and exit with code 2 and English errors for invalid `--base`, `--fail-on`, or empty `--exclude` inputs.
+- Refine HV005 instruction checks for non-prose fenced code blocks (including indented and blockquoted fences), PowerShell evaluation sinks in inline code, post-protective follow-up commands, extended download destinations (`-O`, attached `-o`/`-O`, `-OutFile`), sentence punctuation boundaries, inline code punctuation, and alphanumeric uppercase evaluation headings.
+- Pin `init --with-ci` to the immutable published action commit `xnwlk12-collab/harnessvet@2253cd91f46d5cd07aaa590b57ebadbc35b77f57` (v0.2.0 scanner) instead of `npx`, update PR review workflows to compare the merge commit against its first parent (`HEAD^1`), and validate benchmark manifests, CLI binary integrity, atomic downloads, and per-repository cache scope before scanning.
+
 ## 0.2.0
 
-- 기준 디렉터리와 현재 디렉터리의 권한, 훅, MCP 서버 및 신규 경보를 비교한다.
-- Copilot과 OpenCode 에이전트 지침 및 Cline, Windsurf 규칙을 검사한다.
-- 짧은 평가 문서 제목의 오탐을 줄이고, 실제 검사 범위와 한계를 공개한다.
-- PR 작업 요약과 고정 공개 지침 표본을 추가한다.
+- Compare permissions, hooks, MCP servers, and new findings between a base directory and a target directory.
+- Expand instruction scanning to GitHub Copilot, OpenCode, Cline, Windsurf, and Devin paths.
+- Reduce false positives on short evaluation headings and document actual coverage scope and limits.
+- Add PR job summary output, reusable workflow examples, and a pinned public instruction benchmark corpus.
 
 ## 0.1.1
 

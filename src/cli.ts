@@ -10,7 +10,7 @@ import {DEFAULT_CONFIG,VERSION,loadConfig,severity,inside,ConfigError} from './c
 import {serializeLockfile,lockPath,readLockfile,LockfileError} from './lockfile.js'
 
 class CliError extends Error {}
-const allowed:Record<string,string[]>={compare:['base','format','fail-on'],scan:['format','fail-on','config','ignore-rule','require-lock','lockfile','out','no-color','allow-incomplete','no-config'],verify:['format','config','lockfile','no-config'],lock:['config','lockfile','stdout','no-config'],rules:['json','category'],init:['with-ci','force']}
+const allowed:Record<string,string[]>={compare:['base','format','fail-on','exclude'],scan:['format','fail-on','config','ignore-rule','require-lock','lockfile','out','no-color','allow-incomplete','no-config'],verify:['format','config','lockfile','no-config'],lock:['config','lockfile','stdout','no-config'],rules:['json','category'],init:['with-ci','force']}
 function replace(path:string,data:string,force:boolean){
  const st=lstatSync(path,{throwIfNoEntry:false})
  if(st&&(!force||!st.isFile()))throw new Error('Refusing to overwrite file')
@@ -22,9 +22,9 @@ function replace(path:string,data:string,force:boolean){
 async function main(args:string[]){
  const command=args.shift()
  if(command==='--version'){console.log(VERSION);return 0}
- if(command==='--help'){console.log('harnessvet scan|lock|verify|rules|init [path] [options]\nharnessvet compare [path] --base <directory> [--format pretty|json|markdown] [--fail-on critical|high|medium|low|none]');return 0}
+ if(command==='--help'){console.log('harnessvet scan|lock|verify|rules|init [path] [options]\nharnessvet compare [path] --base <directory> [--exclude <glob>]... [--format pretty|json|markdown] [--fail-on critical|high|medium|low|none]');return 0}
  if(!command||!Object.hasOwn(allowed,command))throw new Error('Unknown command')
- const defs=Object.fromEntries(allowed[command]!.map(k=>[k,{type:(['allow-incomplete','no-config','stdout','json','force','with-ci','no-color','require-lock'].includes(k)?'boolean':'string') as 'boolean'|'string',multiple:k==='ignore-rule'}]))
+ const defs=Object.fromEntries(allowed[command]!.map(k=>[k,{type:(['allow-incomplete','no-config','stdout','json','force','with-ci','no-color','require-lock'].includes(k)?'boolean':'string') as 'boolean'|'string',multiple:k==='ignore-rule'||k==='exclude'}]))
  const {values:v,positionals:p}=parseArgs({args,options:defs,allowPositionals:true,strict:true})
  const str=(k:string)=>typeof v[k]==='string'?v[k] as string:undefined
  if(p.length>(command==='rules'?0:1))throw new Error('Unexpected positional argument')
@@ -46,7 +46,29 @@ async function main(args:string[]){
     if(!lstatSync(dir,{throwIfNoEntry:false}))mkdirSync(dir)
     if(realpathSync(dir)!==dir||!lstatSync(dir).isDirectory())throw new Error('Unsafe workflow directory')
    }
-   replace(workflow,'name: Harnessvet\non: [push, pull_request]\npermissions:\n  contents: read\njobs:\n  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683\n        with:\n          persist-credentials: false\n      - run: npx --yes harnessvet@'+VERSION+' scan . --fail-on high\n',!!v.force)
+   // 공식 저장소의 공개 커밋에 고정해 레지스트리 이름과 대상 저장소의 실행 파일을 신뢰하지 않는다.
+   replace(workflow,`name: HarnessVet
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: xnwlk12-collab/harnessvet@2253cd91f46d5cd07aaa590b57ebadbc35b77f57
+        with:
+          no-config: 'true'
+          fail-on: high
+          upload-sarif: 'false'
+`,!!v.force)
   }
   replace(cfg,JSON.stringify(DEFAULT_CONFIG,null,2)+'\n',!!v.force);return 0
  }
@@ -64,11 +86,17 @@ async function main(args:string[]){
  const format=str('format')??'pretty'
  if(!(command==='scan'?['pretty','json','markdown','sarif']:['pretty','json','markdown']).includes(format))throw new Error('Invalid format')
  if(command==='compare'){
-  const base=str('base'),fail=str('fail-on')??'high'
-  if(!base)throw new CliError('기준 디렉터리를 --base로 지정하세요.')
-  if(![...severity,'none'].includes(fail))throw new CliError('잘못된 실패 기준입니다.')
-  if(!lstatSync(realpathSync(resolve(base))).isDirectory())throw new CliError('기준 경로가 디렉터리가 아닙니다.')
-  const result=await compareDirectories(base,root,fail as import('./types.js').FailOn)
+  const path=str('base'),fail=str('fail-on')??'high'
+  if(!path)throw new CliError('Specify a base directory with --base')
+  if(![...severity,'none'].includes(fail))throw new CliError('Invalid failure threshold')
+  let base:string
+  try{
+   base=realpathSync(resolve(path))
+   if(!lstatSync(base).isDirectory())throw new Error()
+  }catch{throw new CliError('Base directory does not exist or is not accessible')}
+  const exclude=(v.exclude as string[]|undefined)??[]
+  if(exclude.some(pattern=>!pattern.trim()))throw new CliError('Empty exclusion pattern')
+  const result=await compareDirectories(base,root,fail as import('./types.js').FailOn,exclude)
   console.log(formatComparison(result,format as VerifyFormat))
   return result.failed?1:0
  }
@@ -76,7 +104,7 @@ async function main(args:string[]){
   const result=await verifyLockfile(root,opts);console.log(formatVerifyResult(result,format as VerifyFormat));return result.matched?0:1
  }
  const cfg=await loadConfig(root,config,opts.noConfig),fail=str('fail-on')??cfg.failOn
- if(![...severity,'none'].includes(fail))throw new Error('Invalid failure threshold')
+ if(![...severity,'none'].includes(fail))throw new CliError('Invalid failure threshold')
  const ignore=v['ignore-rule'] as string[]|undefined
  const r=await scan(root,{...opts,...(str('fail-on')?{failOn:fail as import('./types.js').FailOn}:{}),requireLock:!!v['require-lock'],...(ignore?{ignoreRules:ignore}:{})})
  const output=formatScanResult(r,format as ScanFormat,{noColor:!!v['no-color']})+'\n',out=str('out')
