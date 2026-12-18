@@ -4,59 +4,71 @@
 [![GitHub Release](https://img.shields.io/github/v/release/xnwlk12-collab/harnessvet)](https://github.com/xnwlk12-collab/harnessvet/releases)
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**PR에서 AI 코딩 에이전트의 권한이 어떻게 바뀌었는지 확인하세요.** HarnessVet은 설정과 지침을 로컬에서 읽어 24개 규칙으로 검사합니다. 대상 훅과 MCP 서버를 실행하지 않으며 API 키가 필요 없습니다.
+[Korean README](README.ko.md)
 
-![Codex 승인 정책을 변경했을 때 HV007 경보를 보여주는 CLI 시연](https://raw.githubusercontent.com/xnwlk12-collab/harnessvet/main/examples/review.gif)
+**See how a pull request changes AI coding agent permissions.** HarnessVet reads agent configuration and instruction files locally as data and runs 24 static checks. It never executes target hooks or MCP servers and requires no API keys.
 
-## 1분 안에 실행하기
+![CLI demo showing an HV007 finding when Codex approval policy changes](https://raw.githubusercontent.com/xnwlk12-collab/harnessvet/main/examples/review.gif)
 
-[독립 실행 파일](https://github.com/xnwlk12-collab/harnessvet/releases/download/v0.2.0/harnessvet.mjs)과 [SHA256SUMS](https://github.com/xnwlk12-collab/harnessvet/releases/download/v0.2.0/SHA256SUMS)를 같은 디렉터리에 저장하세요. Node.js 20 이상에서 다음과 같이 확인합니다.
+## Run in 1 minute
+
+Requires Node.js 20 or newer (`engines.node >= 20.0.0`). Once the `v0.2.1` GitHub Release is published, download the [standalone CLI](https://github.com/xnwlk12-collab/harnessvet/releases/download/v0.2.1/harnessvet.mjs) and [SHA256SUMS](https://github.com/xnwlk12-collab/harnessvet/releases/download/v0.2.1/SHA256SUMS) into the same directory, verify the digest, and run a scan:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
 node harnessvet.mjs scan /path/to/project
 ```
 
-[설치용 압축 파일](https://github.com/xnwlk12-collab/harnessvet/releases/download/v0.2.0/harnessvet-0.2.0.tgz)도 내려받았다면 같은 방법으로 검증하고 `npm install --save-dev ./harnessvet-0.2.0.tgz`로 설치할 수 있습니다.
+If you also download the [installable tarball](https://github.com/xnwlk12-collab/harnessvet/releases/download/v0.2.1/harnessvet-0.2.1.tgz), verify it with the same `SHA256SUMS` file and install locally with `npm install --save-dev ./harnessvet-0.2.1.tgz`. There is no public npm registry release implied here.
 
-## 저장소에서 비교하기
+## Compare changes from a checkout
 
-Node.js 20 이상에서 검토한 릴리스의 저장소 루트로 이동하세요. 포함된 CLI는 별도 설치 없이 동작합니다.
+From a reviewed repository checkout on Node.js 20 or newer, the bundled CLI runs with no extra installation:
 
 ```sh
 node dist/cli.mjs scan /path/to/project
 node dist/cli.mjs compare /path/to/proposed --base /path/to/base --format markdown
+node dist/cli.mjs compare /path/to/proposed --base /path/to/base --exclude 'tests/fixtures/**' --format markdown
 ```
 
-다른 저장소에는 [읽기 전용 PR 검사 예제](https://github.com/xnwlk12-collab/harnessvet/blob/main/examples/review.yml)를 검토한 뒤 `.github/workflows/harnessvet.yml`로 복사하세요. 검사기 해시를 확인하고 기준 커밋과 PR 병합 결과를 비교해 GitHub Actions 요약에 표시합니다. 검사 대상의 코드나 설치 스크립트를 실행할 필요가 없습니다.
+For another repository, review the [read-only PR review example](https://github.com/xnwlk12-collab/harnessvet/blob/main/examples/review.yml) and copy it to `.github/workflows/harnessvet.yml`. It pins the `v0.2.1` tag (stopping at checkout if that tag has not been published yet), verifies the scanner SHA-256, compares the PR merge commit against its first parent (`HEAD^1`), and writes a Markdown summary to GitHub Actions without executing target code or install scripts.
 
-### 비교 결과 읽기
+### Reading comparison results
 
-- `compare`는 두 경로의 저장소별 정책을 무시하고 동일한 기본 규칙을 사용합니다. 기본값은 신규 high 이상에서 실패입니다. `--fail-on none`이어도 어느 한쪽이 불완전하면 실패합니다.
-- JSON은 새 경보의 경로와 행을 제공합니다. 일반 출력과 Markdown에는 입력 원문을 싣지 않습니다. 검사가 완료됐어도 제외 건수와 경고를 확인하세요.
-- 같은 경로·규칙·심각도·메시지를 가진 경보는 위치가 같은 것부터 대응시킵니다. 행 이동은 허용하므로 기존 경보가 사라지고 같은 종류의 새 경보로 교체되면 구분하지 못할 수 있습니다.
-- 권한·훅·MCP 항목 수정은 삭제와 추가로 표시됩니다. 가려진 값만 달라지면 비교에 나타나지 않을 수 있습니다. 항목 증감 자체는 실패 조건이 아닙니다.
+- `compare` ignores repository-specific `.harnessvet.json` policies on both sides and applies the same default rules. Pass `--exclude <glob>` (repeatable) to exclude matching paths identically from both directories. Empty `--exclude` patterns, missing or non-directory `--base` paths, and invalid `--fail-on` values exit with code 2 and an English error message.
+- By default, `compare` fails (exit 1) on new `high` or `critical` findings. Even with `--fail-on none`, it fails if either side produces an incomplete scan.
+- In the same process (`compareDirectories`, or `compareResults` called on live `scan()` results), HarnessVet attaches a SHA-256 hash of each finding's physical source line in memory. Findings with the same path, rule, severity, message, and line hash match at identical locations first, then across line shifts—so top insertions and same-line replacements are reported as new findings.
+- When `compareResults` is given `ScanResult` objects reloaded from saved JSON, those internal line hashes are absent, so matching falls back to location and count only.
+- Known comparison limits remain: duplicate findings whose source lines are identical cannot be distinguished beyond count and position, and multi-line findings only hash their first physical line so edits on subsequent lines may not be flagged as new.
+- Reports never expose raw input text or internal line hashes. JSON output includes only `ruleId`, `severity`, `filePath`, `line`, and `column` for new findings; pretty and Markdown summaries also omit file paths and raw input. Even when a scan is complete, check skipped counts and warnings.
+- Edits to permissions, hooks, or MCP entries appear as removals and additions. Changes limited to redacted values may not appear in the diff. Inventory changes alone do not fail the check.
 
-### 검사 범위
+### Scope
 
-| 도구 | 주요 입력 예시 |
+| Tool | Recognized input examples |
 |---|---|
-| Codex | AGENTS.md, .codex/config.toml, .codex/hooks.json |
-| Claude Code | CLAUDE.md, .claude/settings.json, 스킬과 훅 |
-| Cursor, Gemini CLI | .cursor/rules/*.mdc, .cursor/mcp.json, GEMINI.md, .gemini/settings.json |
-| GitHub Copilot | .github/copilot-instructions.md, .github/agents/*.md, 스킬 |
-| OpenCode | .opencode/agents 및 commands의 Markdown, 스킬 |
-| Cline, Windsurf | .clinerules, .cline/rules/*.md, .windsurf/rules/*.md |
+| Codex | `AGENTS.md`, `AGENTS.override.md`, `.codex/config.toml`, `codex.toml`, `.codex/hooks.json`, `.codex/mcp.json`, `.codex/hooks/*` |
+| Claude Code | `CLAUDE.md`, `CLAUDE.local.md`, `.claude/settings.json`, `.claude/settings.local.json`, `.claude/rules/*.md`, `.claude/commands/*.md`, `.claude/agents/*.md`, `.claude/skills/**/SKILL.md`, `.agents/skills/**/SKILL.md`, `.claude/hooks/*`, `.agents/hooks/*` |
+| Cursor, Gemini CLI, MCP | `.cursor/rules/*.mdc`, `.cursorrules`, `.cursor/mcp.json`, `GEMINI.md`, `.gemini/settings.json`, `.mcp.json`, `mcp.json`, `.vscode/mcp.json` |
+| GitHub Copilot | `.github/copilot-instructions.md`, `.github/instructions/*.instructions.md`, `.github/agents/*.md`, `.github/skills/*/SKILL.md` (repository root `.github` only) |
+| OpenCode | `.opencode/agents/**/*.md`, `.opencode/agent/**/*.md`, `.opencode/commands/**/*.md`, `.opencode/command/**/*.md`, `.opencode/skills/*/SKILL.md`, `.opencode/skill/*/SKILL.md` |
+| Cline, Windsurf, Devin | `.clinerules`, `.clinerules/*.md`, `.cline/rules/*.md` (repository root only); `.windsurfrules` (root), `.windsurf/global_rules.md`, `.windsurf/rules/*.md`, `.devin/global_rules.md`, `.devin/rules/*.md` |
 
-마지막 세 행은 지침 문서에 대한 지원입니다. 각 제품의 모든 설정이나 실제 실행 권한을 해석하지 않습니다.
+The last three rows cover instruction and skill documents only. HarnessVet does not parse every product-specific setting or runtime execution permission for those tools.
 
-### 검증 및 유지관리
+- Harness-layer traversal and project scoping distinguish repository-root-only layers (`.github/agents`, `.github/instructions`, `.github/skills`, `.cline/rules`, and `.clinerules`) from nested-capable layers (`.agents`, `.claude`, `.codex`, `.cursor`, `.devin`, `.gemini`, `.opencode`, `.vscode`, and `.windsurf`), so unrelated files, links, or nested `.github/`, `.cline/`, and `.clinerules/` directories do not expand scan scope.
+- Built-in directory skips during scanning are `.git`, `.hv`, `node_modules`, `dist`, `build`, `target`, `.venv`, and `vendor` (separate `.claude/worktrees` directories are also skipped with a warning). A skill literally named `node_modules` under `.claude/skills`, `.agents/skills`, `.github/skills`, `.opencode/skills`, or `.opencode/skill` still has its `SKILL.md` scanned while nested `node_modules` dependency trees remain skipped.
+- `.hv/` (used for local scratch, staging, and benchmark caches) is excluded from discovery, symlink/reference traversal, Git tracking, and published package tarballs.
 
-[34개 공개 프로젝트의 지침 호환성 평가](https://github.com/xnwlk12-collab/harnessvet/tree/main/benchmarks)에서 대상과 재현 방법을 확인하세요. 실제 적용 사례는 이 저장소 자체의 [PR 검사](https://github.com/xnwlk12-collab/harnessvet/actions/workflows/review.yml)와 Code Scanning입니다. 평가한 외부 프로젝트의 도입을 의미하지 않습니다.
+### Validation and maintenance
 
-다음 목표는 독립적으로 판정한 양성·음성 표본 확대와 실제 사용자 제보에 기반한 규칙 개선입니다. [기여 안내](CONTRIBUTING.md)와 [공개 계획](ROADMAP.md)을 참고하세요.
+See the [34-project public instruction compatibility benchmark](https://github.com/xnwlk12-collab/harnessvet/tree/main/benchmarks) for target selection and reproduction steps. Live repository usage is limited to this repository's own [PR review workflow](https://github.com/xnwlk12-collab/harnessvet/actions/workflows/review.yml) and Code Scanning; evaluating external projects does not imply their adoption.
 
-## 소스에서 빌드하기
+Next priorities are expanding independently labeled positive and negative samples and refining rules from real user reports. See [CONTRIBUTING.md](CONTRIBUTING.md) and [ROADMAP.md](ROADMAP.md).
+
+## Build from source
+
+Requires Node.js 20 or newer:
 
 ```sh
 npm ci
@@ -65,7 +77,7 @@ node dist/cli.mjs scan .
 node dist/cli.mjs rules --json
 ```
 
-The package declares a harnessvet binary. After linking or installing the local package, use `npx --no-install harnessvet scan .`. There is no public npm release implied here.
+The package declares a `harnessvet` binary and ESM exports (`scan`, `RULES`, `generateLockfile`, `verifyLockfile`, `compareResults`, `compareDirectories`, `formatComparison`). After linking or installing the local package, use `npx --no-install harnessvet scan .`. There is no public npm release implied here.
 
 ## Review workflow
 
@@ -73,7 +85,7 @@ Generate a baseline with `node dist/cli.mjs lock .`, review and commit only trus
 
 ## Reports and CI
 
-Pretty, JSON, SARIF 2.1.0 and Markdown are available. `--out` requires a new path outside the scanned tree. Use `--fail-on none` to report without failing on findings. `init --with-ci` generates a workflow running the pinned package through npx. This workflow does not work until that version is published to a trusted npm registry. Refuse unreviewed changes to scanner binaries or workflow configuration.
+Pretty, JSON, SARIF 2.1.0 and Markdown are available. `--out` requires a new path outside the scanned tree. Use `--fail-on none` to report without failing on findings. `init --with-ci` writes `.harnessvet.json` and `.github/workflows/harnessvet.yml` pinned to the immutable published action commit `xnwlk12-collab/harnessvet@2253cd91f46d5cd07aaa590b57ebadbc35b77f57` (`2253cd9`) with `persist-credentials: false`, `no-config: 'true'`, `fail-on: high`, and `upload-sarif: 'false'`—without executing `npx` or unverified npm package names. That pinned commit currently runs the **v0.2.0** scanner and does not include v0.2.1 checks until updated to a newly published release commit. Refuse unreviewed changes to scanner binaries or workflow configuration.
 
 Local composite action example (after checkout):
 
@@ -126,26 +138,24 @@ Locks attest file hashes, policy and skipped entries; older baselines should be
 regenerated only after review.
 
 The default scan fails when recognized instructions or settings cannot be
-inspected. Use --allow-incomplete only for an explicitly tolerated partial scan. A malformed settings block does not hide valid findings in its siblings. An unresolved static script path is reported and attested but does not alone cause failure.
-Use --no-config to audit without policy supplied by the target repository.
+inspected. Use `--allow-incomplete` only for an explicitly tolerated partial scan. A malformed settings block does not hide valid findings in its siblings. An unresolved static script path is reported and attested but does not alone cause failure.
+Use `--no-config` to audit without policy supplied by the target repository.
 Policy changes are shown in all supported scan formats, and SARIF includes
 tool-execution notifications. Binary hook bodies are not inspected; their hashes are recorded. In-root directory aliases in harness layers are bounded; separate Claude worktrees and dependency subtrees are skipped unless a supported in-scope file is explicitly referenced. Secret masking recognizes credential syntax and contexts
 but cannot recognize every arbitrary application-specific secret.
 
 Codex project layers may ignore profile settings in modern versions, and
-Claude Code 2.1.257+ does not honor project-scope bypassPermissions. Historical
+Claude Code 2.1.257+ does not honor project-scope `bypassPermissions`. Historical
 settings are still flagged for version compatibility and portability.
 
-The workflow generated by init --with-ci pins the package version rather than
-running a bundle provided by the target PR. Do not enable that workflow until
-the exact release is available from a trusted package source.
+The workflow generated by `init --with-ci` pins the official action commit (`2253cd9`, v0.2.0 scanner) rather than running a bundle provided by the target PR or an unpublished npm package name. Treat it as running v0.2.0 checks until a newer release commit is published and pinned explicitly.
 
 HV013 treats a **public IP** endpoint as **high** and a DNS-hosted endpoint
 with **missing authentication** metadata as **low**. External OAuth can explain
 the absence of an inline credential.
 
 The supported package-script snapshot stores redacted command text, not the
-whole package manifest. If only a masked argument changes in package.json and
+whole package manifest. If only a masked argument changes in `package.json` and
 the executable dependency is unchanged, that particular change is not visible
 in the lock comparison. In contrast, recognized harness configuration files
 are tracked by their source hashes.

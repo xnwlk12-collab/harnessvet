@@ -1,6 +1,6 @@
 import {lstatSync,realpathSync} from 'node:fs'
 import {posix,join,relative,resolve} from 'node:path'
-import {discoverHarnessFiles,projectScope,compare} from './discovery.js'
+import {discoverHarnessFiles,projectScope,compare,isProhibitedPath} from './discovery.js'
 import {parseHarnessDocuments,type ParseBundle,type ParsedDocument} from './parsers/index.js'
 import {hookCommand} from './parsers/hooks.js'
 import {readBounded,isRecord,inside} from './config.js'
@@ -9,7 +9,7 @@ import {hash,redact,safeData} from './redaction.js'
 import type {HarnessvetConfig,SkippedEntry} from './types.js'
 const scriptExt=/\.(?:sh|bash|zsh|fish|js|jsx|ts|tsx|mjs|cjs|py|rb|pl|php|ps1|cmd|bat)$/i
 const manager=/^(?:npm|pnpm|yarn|bun)$/
-const badScope=(path:string)=>/(?:^|\/)\.git(?:\/|$)/.test(path)
+const badScope=(path:string)=>isProhibitedPath(path)
 const fixVars=(s:string)=>s.replace(/\$CLAUDE_PROJECT_DIR(?=\/|"\/)|\$\{CLAUDE_PROJECT_DIR(?::-\.)?\}(?=\/|"\/)|\$\(\s*git\s+rev-parse\s+--show-toplevel\s*\)(?=\/|"\/)/g,'.')
 const directoryOptions=new Set(['--prefix','--cwd','--dir','-C'])
 const managerValueOptions=new Set(['--config','--cache','--userconfig','--globalconfig','--registry','--loglevel','--workspace','--filter','-w','-F','--store-dir','--script-shell','--node-options'])
@@ -44,8 +44,52 @@ function analyze(root:string,bundle:ParseBundle){
   try{
    const real=realpathSync(candidate)
    if(!inside(root,real)||badScope(relative(root,real)))return
-   return {key:relative(root,candidate),real,stat:lstatSync(real)}
+   return {key:relative(root,candidate).split('\\').join('/'),real,stat:lstatSync(real)}
   }catch{return}
+ }
+ const prohibitedRef=(base:string,p:string)=>{
+  if(!noNewlines(p))return
+  const candidate=resolve(root,base,p)
+  if(!inside(root,candidate)||candidate===root)return
+  const key=relative(root,candidate).split('\\').join('/')
+  let st
+  try{st=lstatSync(candidate)}catch{return}
+  if(!st.isFile()&&!st.isSymbolicLink())return
+  if(badScope(key))return {key,stat:st}
+  try{
+   const real=realpathSync(candidate)
+   if(!inside(root,real)||badScope(relative(root,real)))return {key,stat:st}
+  }catch(e){
+   const code=(e as NodeJS.ErrnoException).code
+   if(st.isSymbolicLink()&&(code==='ENOENT'||code==='ELOOP'))return {key,stat:st}
+   return
+  }
+ }
+ const prohibitedDir=(base:string,p:string)=>{
+  if(!noNewlines(p))return
+  const candidate=resolve(root,base,p)
+  if(!inside(root,candidate)||candidate===root)return
+  const key=relative(root,candidate).split('\\').join('/')
+  let st
+  try{st=lstatSync(candidate)}catch{return}
+  if(st.isDirectory()){
+   if(badScope(key))return {key,stat:st}
+   try{
+    const real=realpathSync(candidate)
+    if(!inside(root,real)||badScope(relative(root,real)))return {key,stat:st}
+   }catch{return}
+   return
+  }
+  if(st.isSymbolicLink()){
+   try{
+    const real=realpathSync(candidate)
+    const realStat=lstatSync(real)
+    if(realStat.isDirectory()&&(badScope(key)||!inside(root,real)||badScope(relative(root,real))))return {key,stat:realStat}
+   }catch(e){
+    const code=(e as NodeJS.ErrnoException).code
+    if(code==='ENOENT'||code==='ELOOP')return {key,stat:st}
+   }
+  }
  }
  function warn(doc:ParsedDocument,token:string){
   const id=hash(redact(token)).slice(0,12),path=doc.file.relativePath+'#reference-'+id
@@ -53,7 +97,12 @@ function analyze(root:string,bundle:ParseBundle){
  }
  function packageScript(doc:ParsedDocument,base:string,task:string,depth:number){
   const pkg=safePath(base,'package.json')
-  if(!pkg?.stat.isFile()||depth>8)return
+  if(!pkg?.stat.isFile()){
+   const blocked=prohibitedRef(base,'package.json')??(base?prohibitedDir('',base):undefined)
+   if(blocked)result.add(blocked.key)
+   return
+  }
+  if(depth>8)return
   const key=pkg.key+':'+task
   if(visited.has(key)||visited.size>=8192)return
   visited.add(key)
@@ -80,18 +129,27 @@ function analyze(root:string,bundle:ParseBundle){
   let found=false
   for(const base of new Set([cwd,scope,''])){
    const file=safePath(base,token)
-   if(!file?.stat.isFile())continue
-   const script=scriptExt.test(token),executable=!!(file.stat.mode&0o111)
-   if(script||executable||(cmd&&token.includes('/'))){
-    result.add(file.key);found=true;continue
+   if(file?.stat.isFile()){
+    const script=scriptExt.test(token),executable=!!(file.stat.mode&0o111)
+    if(script||executable||(cmd&&token.includes('/'))){
+     result.add(file.key);found=true;continue
+    }
+    if(interpreter||looksLocal){
+     // Read only a descriptor-checked regular in-root file and never execute it.
+     if(file.stat.size<=2*1024*1024){
+      try{
+       const bytes=readBounded(file.real,2*1024*1024,root)
+       if(bytes[0]===35&&bytes[1]===33){result.add(file.key);found=true}
+      }catch{warn(doc,token)}
+     }
+    }
+    continue
    }
-   if(interpreter||looksLocal){
-    // Read only a descriptor-checked regular in-root file and never execute it.
-    if(file.stat.size<=2*1024*1024){
-     try{
-      const bytes=readBounded(file.real,2*1024*1024,root)
-      if(bytes[0]===35&&bytes[1]===33){result.add(file.key);found=true}
-     }catch{warn(doc,token)}
+   const blocked=prohibitedRef(base,token)
+   if(blocked){
+    const script=scriptExt.test(token),executable=!!(blocked.stat.mode&0o111)
+    if(blocked.stat.isSymbolicLink()||script||executable||interpreter||(cmd&&token.includes('/'))){
+     result.add(blocked.key);found=true
     }
    }
   }
@@ -108,10 +166,13 @@ function analyze(root:string,bundle:ParseBundle){
     const bases=new Set([cwd,scope,''])
     if(invocation.directory!==undefined){
      const dir=invocation.directory
-     const candidates=[...bases].map(base=>resolve(root,base,dir)===root?{key:'',stat:lstatSync(root)}:safePath(base,dir))
-     const selected=candidates.find(p=>p?.stat.isDirectory())
-     if(selected)packageScript(doc,selected.key,invocation.task,depth)
-     else if(dir!=='.')warn(doc,dir)
+     for(const base of bases){
+      const selected=resolve(root,base,dir)===root?{key:'',stat:lstatSync(root)}:safePath(base,dir)
+      if(selected?.stat.isDirectory()){packageScript(doc,selected.key,invocation.task,depth);return}
+      const blocked=prohibitedDir(base,dir)
+      if(blocked){packageScript(doc,blocked.key,invocation.task,depth);return}
+     }
+     if(dir!=='.')warn(doc,dir)
      return
     }
     for(const base of bases)packageScript(doc,base,invocation.task,depth)
@@ -131,7 +192,7 @@ function analyze(root:string,bundle:ParseBundle){
   for(const c of commands(fixVars(text))){
    const words=unwrap(c.words)
    if(words[0]?.value==='cd'&&words[1]?.value){
-    const path=safePath(cwd,words[1].value)??safePath('',words[1].value)
+    const path=safePath(cwd,words[1].value)??prohibitedDir(cwd,words[1].value)??safePath('',words[1].value)??prohibitedDir('',words[1].value)
     if(path?.stat.isDirectory())cwd=path.key
     continue
    }

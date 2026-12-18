@@ -3,42 +3,44 @@ export interface LineIndex {
  positions:Map<string,number>
  offsetToLineCol(offset:number):{line:number;column:number}
 }
-export function buildLineIndex(content:string):LineIndex{
- const lines=content.split('\n'),starts=[0],positions=new Map<string,number>()
- const ordinary=/"([^"\\\u0000-\u001f]*)"/y
- for(let i=0;i<content.length;i++)if(content[i]==='\n')starts.push(i+1)
- for(let i=0;i<lines.length;i++){
-  const line=lines[i]!
-  for(let j=0;j<line.length;){
-   const c=line[j]!
-   if(c==='"'){
-    ordinary.lastIndex=j
-    const plain=ordinary.exec(line)
-    if(plain){
-     const key=plain[1]!
-     if(!positions.has(key))positions.set(key,i+1)
-     j=ordinary.lastIndex
-     continue
-    }
-    const start=j++
-    let closed=false
-    while(j<line.length){
-     const q=line.charCodeAt(j++)
-     if(q===92){if(j<line.length)j++;continue}
-     if(q===34){closed=true;break}
-    }
-    if(closed){
-     try{
-      const key:string=JSON.parse(line.slice(start,j))
+export function buildLineIndex(content:string,indexKeys=true):LineIndex{
+ const lines=content.split('\n'),starts=new Array<number>(lines.length),positions=new Map<string,number>()
+ for(let i=0,pos=0;i<lines.length;i++){starts[i]=pos;pos+=lines[i]!.length+1}
+ if(indexKeys){
+  const ordinary=/"([^"\\\u0000-\u001f]*)"/y
+  for(let i=0;i<lines.length;i++){
+   const line=lines[i]!
+   for(let j=0;j<line.length;){
+    const c=line[j]!
+    if(c==='"'){
+     ordinary.lastIndex=j
+     const plain=ordinary.exec(line)
+     if(plain){
+      const key=plain[1]!
       if(!positions.has(key))positions.set(key,i+1)
-     }catch{}
-    }
-   }else if(/[A-Za-z0-9_.-]/.test(c)){
-    const start=j++
-    while(j<line.length&&/[A-Za-z0-9_.-]/.test(line[j]!))j++
-    const key=line.slice(start,j)
-    if(!positions.has(key))positions.set(key,i+1)
-   }else j++
+      j=ordinary.lastIndex
+      continue
+     }
+     const start=j++
+     let closed=false
+     while(j<line.length){
+      const q=line.charCodeAt(j++)
+      if(q===92){if(j<line.length)j++;continue}
+      if(q===34){closed=true;break}
+     }
+     if(closed){
+      try{
+       const key:string=JSON.parse(line.slice(start,j))
+       if(!positions.has(key))positions.set(key,i+1)
+      }catch{}
+     }
+    }else if(/[A-Za-z0-9_.-]/.test(c)){
+     const start=j++
+     while(j<line.length&&/[A-Za-z0-9_.-]/.test(line[j]!))j++
+     const key=line.slice(start,j)
+     if(!positions.has(key))positions.set(key,i+1)
+    }else j++
+   }
   }
  }
  return {lines,positions,offsetToLineCol(offset){

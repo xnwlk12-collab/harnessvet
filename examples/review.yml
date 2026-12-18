@@ -10,17 +10,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: xnwlk12-collab/harnessvet
-          ref: v0.2.0
+          # v0.2.1 태그가 공개된 뒤 사용한다. 태그가 없으면 체크아웃 단계에서 안전하게 중단한다.
+          ref: v0.2.1
           path: scanner
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
-          path: base
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          path: proposed
           persist-credentials: false
+      - name: 검사할 병합 커밋의 실제 기준 확인
+        id: parent
+        run: |
+          test "$(git -C proposed rev-parse HEAD)" = "$GITHUB_SHA"
+          git -C proposed rev-parse --verify HEAD^2 > /dev/null
+          parent=$(git -C proposed rev-parse HEAD^1)
+          echo "sha=$parent" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          path: proposed
+          ref: ${{ steps.parent.outputs.sha }}
+          path: base
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -28,5 +38,6 @@ jobs:
           package-manager-cache: false
       - name: 검사기 해시 검증 및 변경 검토
         run: |
-          echo '08b677fd516aee38f84c99507acffa2ebf5c356d836bbdbda27747aa87941313  scanner/dist/cli.mjs' | sha256sum --check
-          node scanner/dist/cli.mjs compare proposed --base base --format markdown >> "$GITHUB_STEP_SUMMARY"
+          set -eo pipefail
+          echo '3e2a4e965f8d5513072abc7d7a04b3f8e4ecbd0b25e41312492d7fa85e941c73  scanner/dist/cli.mjs' | sha256sum --check
+          node scanner/dist/cli.mjs compare proposed --base base --format markdown | tee -a "$GITHUB_STEP_SUMMARY"

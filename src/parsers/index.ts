@@ -26,16 +26,18 @@ export interface ParsedDocument {
   hooks:Array<HookRecord & {line:number}>
 }
 export interface ParseBundle {documents:ParsedDocument[];inventory:SecurityInventory;warnings:ScanWarning[]}
+const jsonKinds=new Set(['mcp-config','claude-settings','codex-hooks','gemini-config'])
+const structuredKinds=new Set(['codex-config',...jsonKinds])
 export function parseHarnessDocuments(files:DiscoveredFile[]):ParseBundle{
   const documents:ParsedDocument[]=[],warnings:ScanWarning[]=[]
   const inventory:SecurityInventory={mcpServers:[],permissions:[],hooks:[]}
   for(const file of files){
-    const doc:ParsedDocument={file,lineIndex:buildLineIndex(file.content),mcpEntries:[],permissions:[],hooks:[]}
+    const doc:ParsedDocument={file,lineIndex:buildLineIndex(file.content,structuredKinds.has(file.kind)),mcpEntries:[],permissions:[],hooks:[]}
     documents.push(doc)
     const raw=file.content.replace(/^\uFEFF/,'')
     try{
       if(file.kind==='codex-config')parseCodex(doc,raw)
-      if(['mcp-config','claude-settings','codex-hooks','gemini-config'].includes(file.kind)){
+      if(jsonKinds.has(file.kind)){
         const data:unknown=JSON.parse(stripJsonc(raw))
         if(!isRecord(data))throw new Error('Expected object')
         doc.parsedData=data

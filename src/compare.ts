@@ -1,5 +1,5 @@
-import {scan} from './index.js'
-import {severity} from './config.js'
+import {scanWithExclusions,sourceLineKey} from './scan.js'
+import {severity,ConfigError} from './config.js'
 import type {Finding,ScanResult,FailOn,VerifyFormat} from './types.js'
 
 function counts<T>(items:T[],key:(item:T)=>string){
@@ -25,7 +25,9 @@ function changes<T>(before:T[],after:T[]){
 }
 
 function newFindings(before:Finding[],after:Finding[]){
- const identity=(f:Finding)=>[f.filePath,f.ruleId,f.severity,f.message]
+ // JSON으로 복원한 결과에는 원문 정보가 없어 양쪽 모두 위치·개수 기준으로 비교한다.
+ const useLines=before.some(f=>sourceLineKey(f)!==undefined)&&after.some(f=>sourceLineKey(f)!==undefined)
+ const identity=(f:Finding)=>[f.filePath,f.ruleId,f.severity,f.message,useLines?sourceLineKey(f):undefined]
  const position=(f:Finding)=>JSON.stringify([...identity(f),f.line,f.column])
  // 같은 위치부터 짝지어 앞쪽에 추가된 경보가 기존 경보로 소모되지 않게 한다.
  const positions=counts(before,position)
@@ -36,6 +38,7 @@ function newFindings(before:Finding[],after:Finding[]){
 }
 
 export function compareResults(base:ScanResult,current:ScanResult,failOn:FailOn='high'){
+ if(![...severity,'none'].includes(failOn))throw new ConfigError('Invalid failure threshold')
  const findings=newFindings(base.findings,current.findings)
  const complete=base.complete&&current.complete
  const coverage=(r:ScanResult)=>({complete:r.complete,files:r.scannedFiles.length,skipped:r.skipped.length,warnings:r.warnings.length})
@@ -51,8 +54,12 @@ export function compareResults(base:ScanResult,current:ScanResult,failOn:FailOn=
  }
 }
 
-export async function compareDirectories(base:string,current:string,failOn:FailOn='high'){
- return compareResults(await scan(base,{noConfig:true}),await scan(current,{noConfig:true}),failOn)
+export async function compareDirectories(base:string,current:string,failOn:FailOn='high',exclude:string[]=[]){
+ if(![...severity,'none'].includes(failOn))throw new ConfigError('Invalid failure threshold')
+ if(!Array.isArray(exclude)||exclude.some(pattern=>typeof pattern!=='string'||!pattern.trim()))throw new ConfigError('Invalid exclusion pattern')
+ const patterns=[...exclude]
+ const inspect=(root:string)=>scanWithExclusions(root,{noConfig:true},patterns)
+ return compareResults(await inspect(base),await inspect(current),failOn)
 }
 
 export function formatComparison(r:ReturnType<typeof compareResults>,format:VerifyFormat){

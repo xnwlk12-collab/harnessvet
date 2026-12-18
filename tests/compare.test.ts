@@ -52,3 +52,72 @@ test('중복 권한과 훅을 각각 세고 서버 교체를 삭제 및 추가�
  expect(r.inventory).toEqual({permissions:{added:1,removed:0},hooks:{added:0,removed:1},mcpServers:{added:1,removed:1}})
  expect(formatComparison(r,'json')).not.toContain('sample')
 })
+
+test('상단에 같은 규칙의 다른 경보를 삽입하면 새 줄만 가리킨다',async()=>{
+ const base=temp(),current=temp()
+ put(base,'AGENTS.md',marker+'\n')
+ put(current,'AGENTS.md','eval NEW_MARKER\r\n'+marker+'\r\n')
+ const result=await compareDirectories(base,current,'medium')
+ expect(result.newFindings.map(f=>f.line)).toEqual([1])
+ expect(result.existingFindings).toBe(1)
+ expect(result.failed).toBe(true)
+})
+
+test('같은 행 같은 규칙이라도 본문을 교체한 경보를 새로 검토한다',async()=>{
+ const base=temp(),current=temp()
+ put(base,'AGENTS.md',marker)
+ put(current,'AGENTS.md','eval OTHER_MARKER')
+ const result=await compareDirectories(base,current)
+ expect(result.newFindings).toHaveLength(1)
+ expect(result.existingFindings).toBe(0)
+})
+
+test('행 이동과 중복 삽입을 구분하고 원문이나 행 해시를 보고서에 싣지 않는다',async()=>{
+ const base=temp(),current=temp()
+ put(base,'AGENTS.md',marker+'\n'+marker)
+ put(current,'AGENTS.md','eval TOP_MARKER\n'+marker+'\n'+marker)
+ const result=await compareDirectories(base,current)
+ expect(result.newFindings.map(f=>f.line)).toEqual([1])
+ const text=JSON.stringify([result,await scan(current)])
+ expect(text).not.toMatch(/TOP_MARKER|STATIC_POLICY_MARKER|[0-9a-f]{64}/i)
+})
+
+test('명시된 제외 경로만 양쪽에 동일하게 적용하고 저장소 정책은 무시한다',async()=>{
+ const base=temp(),current=temp()
+ for(const root of [base,current]){
+  put(root,'examples/.mcp.json','{')
+  put(root,'extra/AGENTS.md',marker)
+  put(root,'.harnessvet.json',JSON.stringify({ignoreRules:['HV005']}))
+ }
+ put(current,'AGENTS.md',marker)
+ const r=await compareDirectories(base,current,'medium',['examples','extra/**'])
+ expect(r.base).toMatchObject({complete:true,files:0})
+ expect(r.current).toMatchObject({complete:true,files:1})
+ expect(r.newFindings.map(f=>f.ruleId)).toEqual(['HV005'])
+ expect(r.failed).toBe(true)
+})
+
+test('공개 모듈에서 세 가지 비교 함수를 제공한다',async()=>{
+ const api=await import('../src/index.js')
+ expect(api).toMatchObject({compareDirectories,compareResults,formatComparison})
+})
+
+test('직접 전달한 스캔 결과는 파일을 다시 읽지 않고 상단 삽입을 구분한다',async()=>{
+ const base=temp(),current=temp()
+ put(base,'AGENTS.md',marker)
+ put(current,'AGENTS.md','eval FIRST_MARKER\n'+marker)
+ const a=await scan(base),b=await scan(current)
+ put(current,'AGENTS.md',marker)
+ expect(compareResults(a,b).newFindings.map(f=>f.line)).toEqual([1])
+ expect(compareResults(JSON.parse(JSON.stringify(b)),b).newFindings).toEqual([])
+})
+
+test('빈 제외 항목과 잘못된 실패 기준은 영어로 거부한다',async()=>{
+ for(const bad of [[''],['   ']]){
+  await expect(compareDirectories(temp(),temp(),'none',bad)).rejects.toThrow(/exclusion/i)
+  await expect(compareDirectories(temp(),temp(),'none',bad)).rejects.not.toThrow(/[가-힣]/)
+ }
+ await expect(compareDirectories(temp(),temp(),'bad' as never)).rejects.toThrow(/threshold/i)
+ const empty=await scan(temp())
+ expect(()=>compareResults(empty,empty,'bad' as never)).toThrow(/threshold/i)
+})
