@@ -10,6 +10,17 @@
 
 ## 1분 안에 실행하기
 
+[독립 실행 파일](https://github.com/xnwlk12-collab/harnessvet/releases/download/v0.2.0/harnessvet.mjs)과 [SHA256SUMS](https://github.com/xnwlk12-collab/harnessvet/releases/download/v0.2.0/SHA256SUMS)를 같은 디렉터리에 저장하세요. Node.js 20 이상에서 다음과 같이 확인합니다.
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+node harnessvet.mjs scan /path/to/project
+```
+
+[설치용 압축 파일](https://github.com/xnwlk12-collab/harnessvet/releases/download/v0.2.0/harnessvet-0.2.0.tgz)도 내려받았다면 같은 방법으로 검증하고 `npm install --save-dev ./harnessvet-0.2.0.tgz`로 설치할 수 있습니다.
+
+## 저장소에서 비교하기
+
 Node.js 20 이상에서 검토한 릴리스의 저장소 루트로 이동하세요. 포함된 CLI는 별도 설치 없이 동작합니다.
 
 ```sh
