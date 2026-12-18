@@ -1,0 +1,32 @@
+name: Harnessvet Code Scanning
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  scan:
+    if: github.ref == 'refs/heads/main' && github.repository == 'xnwlk12-collab/harnessvet'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Check out the reviewed main branch revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Scan harness configuration and upload SARIF
+        uses: ./
+        with:
+          path: .
+          format: sarif
+          fail-on: high
+          upload-sarif: 'true'

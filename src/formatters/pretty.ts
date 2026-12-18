@@ -1,0 +1,2 @@
+import type {ScanResult} from '../types.js'
+export const pretty=(r:ScanResult)=>['harnessvet '+r.toolVersion+': '+r.scannedFiles.length+' files, '+r.findings.length+' findings',...(r.complete?[]:['Scan incomplete: review coverage warnings below.']),...r.findings.map(f=>[f.filePath+':'+f.line+':'+f.column,f.severity,f.ruleId,f.title,f.remediation].join(' ')),...r.warnings.map(w=>w.code+' '+w.filePath+': '+w.message)].join('\n')

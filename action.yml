@@ -1,0 +1,61 @@
+name: Harnessvet scan
+description: Audit AI harness policies without executing repository code
+branding:
+  icon: shield
+  color: blue
+inputs:
+  path: {description: 'Scan root', default: '.', required: false}
+  fail-on: {description: 'Severity threshold', default: 'high', required: false}
+  format: {description: 'Output format', default: 'sarif', required: false}
+  require-lock: {description: 'Require matching inventory lock', default: 'false', required: false}
+  lockfile: {description: 'Lock path relative to root', default: 'harness-lock.json', required: false}
+  no-config: {description: 'Ignore repository policy', default: 'false', required: false}
+  config: {description: 'Optional configuration', default: '', required: false}
+  sarif-file: {description: 'Report filename within a private runner temporary directory', default: 'harnessvet.sarif', required: false}
+  upload-sarif: {description: 'Opt in to SARIF upload', default: 'false', required: false}
+outputs:
+  findings-count: {description: 'Number of findings', value: '${{ steps.scan.outputs.count }}'}
+  sarif-file: {description: 'Generated report path', value: '${{ steps.scan.outputs.report }}'}
+  exit-code: {description: 'Scan exit status', value: '${{ steps.scan.outputs.code }}'}
+runs:
+  using: composite
+  steps:
+    - id: scan
+      shell: bash
+      env:
+        HV_ROOT: ${{ inputs.path }}
+        HV_FAIL: ${{ inputs.fail-on }}
+        HV_FMT: ${{ inputs.format }}
+        HV_LOCK: ${{ inputs.lockfile }}
+        HV_REQ: ${{ inputs.require-lock }}
+        HV_NO_CFG: ${{ inputs.no-config }}
+        HV_CFG: ${{ inputs.config }}
+        HV_NAME: ${{ inputs.sarif-file }}
+      run: |
+        set -euo pipefail
+        [[ "$HV_NAME" =~ ^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$ ]]
+        report="$(mktemp -d "$RUNNER_TEMP/harnessvet.XXXXXXXX")/$HV_NAME"
+        opts=(scan "$HV_ROOT" --fail-on "$HV_FAIL" --lockfile "$HV_LOCK")
+        [[ "$HV_REQ" != true ]] || opts+=(--require-lock)
+        [[ "$HV_NO_CFG" != true ]] || opts+=(--no-config)
+        [[ -z "$HV_CFG" ]] || opts+=(--config "$HV_CFG")
+        cli="$GITHUB_ACTION_PATH/dist/cli.mjs"
+        code=0
+        node "$cli" "${opts[@]}" --format "$HV_FMT" --out "$report" || code=$?
+        printf 'code=%s\nreport=%s\n' "$code" "$report" >> "$GITHUB_OUTPUT"
+        if [[ "$code" -gt 1 ]]; then exit "$code"; fi
+        if [[ "$HV_FMT" == sarif || "$HV_FMT" == json ]]; then
+          count="$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(r.runs?.[0]?.results.length ?? r.summary.total)' "$report")"
+        else
+          count="$(node "$cli" "${opts[@]}" --fail-on none --allow-incomplete --format json | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).summary.total)')"
+        fi
+        echo "count=$count" >> "$GITHUB_OUTPUT"
+    - if: ${{ inputs.upload-sarif == 'true' && inputs.format == 'sarif' }}
+      uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+      with:
+        sarif_file: ${{ steps.scan.outputs.report }}
+    - shell: bash
+      env:
+        HV_CODE: ${{ steps.scan.outputs.code }}
+      run: exit "$HV_CODE"
+

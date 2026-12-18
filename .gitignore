@@ -1,0 +1,12 @@
+node_modules/
+.hv/
+coverage/
+dist/*
+!dist/cli.mjs
+*.sarif
+.env*
+/NOTES.md
+# Only intentionally published design documentation is tracked here.
+/docs/*
+!/docs/DESIGN.md
+!/docs/PLAN.md
